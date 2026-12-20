@@ -1,5 +1,7 @@
 # vk3d-vulkan-sarek
 
+[![Preview Release](https://shields.io)](https://github.com)
+
 **DirectX 12 (up to Feature Level 12_0) over Vulkan 1.2 — primary target: NVIDIA Kepler GPUs.**
 
 Upstream `vkd3d-proton` (v3.x) requires Vulkan 1.3 (`VK_KHR_dynamic_rendering`) and newer descriptor/swapchain extensions, leaving older Vulkan 1.2 hardware stuck on legacy translation builds that fail to boot modern DX12 games.
