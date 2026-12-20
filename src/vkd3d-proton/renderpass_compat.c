@@ -7,7 +7,7 @@
 #include <string.h>
 
 #define VKD3D_MAX_RP_ATTACHMENTS (D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT + 1)
-#define VKD3D_FB_CACHE_MAX 1024
+#define VKD3D_FB_CACHE_MAX 2048
 #define VKD3D_FB_RETIRE_RING 256
 
 struct vkd3d_view_meta_entry
