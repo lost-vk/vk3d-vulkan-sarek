@@ -52,6 +52,7 @@ A pre-compiled, clean-room MIT-licensed `sl.interposer.dll` pass-through stub is
 
 - **Do not report bugs from this fork to upstream `vkd3d-proton` or `DXVK` / `dxvk-sarek`.**
 - Provided as-is with no support guarantees. Not affiliated with Valve, NVIDIA, Capcom, or Pocketpair.
+- **AI-assisted development:** Large portions of the compatibility layer code, debugging, and documentation were written with AI assistance and tested/verified on real Kepler hardware.
 - When reporting issues here, attach `vulkaninfo --summary` and grouped logs (`VKD3D_DEBUG=warn VKD3D_CONFIG=log_memory_budget PROTON_LOG=1 %command%`).
 
 ## Licenses
