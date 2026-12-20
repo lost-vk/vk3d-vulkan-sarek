@@ -209,7 +209,7 @@ index c97af6a0..15992029 100644
  
      if (!is_shared_ID3D12Fence(fence_iface))
 diff --git a/libs/vkd3d/device.c b/libs/vkd3d/device.c
-index c9d580b2..20120829 100644
+index c9d580b2..7461246d 100644
 --- a/libs/vkd3d/device.c
 +++ b/libs/vkd3d/device.c
 @@ -67,6 +67,8 @@ static const struct vkd3d_optional_extension_info optional_device_extensions[] =
@@ -336,7 +336,21 @@ index c9d580b2..20120829 100644
      vkd3d_free((void *)device->vk_info.extension_names);
      VK_CALL(vkDestroyDevice(device->vk_device, NULL));
      rwlock_destroy(&device->fragment_output_lock);
-@@ -10198,10 +10256,16 @@ static void vkd3d_init_shader_extensions(struct d3d12_device *device)
+@@ -9430,6 +9488,13 @@ static void d3d12_device_caps_init_feature_options1(struct d3d12_device *device)
+     options1->WaveOps = device->d3d12_caps.max_shader_model >= D3D_SHADER_MODEL_6_0;
+     options1->WaveLaneCountMin = device->device_info.vulkan_1_3_properties.minSubgroupSize;
+     options1->WaveLaneCountMax = device->device_info.vulkan_1_3_properties.maxSubgroupSize;
++    if (!options1->WaveLaneCountMin || !options1->WaveLaneCountMax)
++    {
++        options1->WaveLaneCountMin = device->device_info.vulkan_1_1_properties.subgroupSize;
++        options1->WaveLaneCountMax = device->device_info.vulkan_1_1_properties.subgroupSize;
++        INFO("Vulkan 1.1 subgroupSize fallback: Wave lane count min %u, max %u.\n",
++                options1->WaveLaneCountMin, options1->WaveLaneCountMax);
++    }
+ 
+     if (VKD3D_CONFIG_FLAG_IS_SET(DEBUG_WAVE64_SIMULATION))
+     {
+@@ -10198,10 +10263,16 @@ static void vkd3d_init_shader_extensions(struct d3d12_device *device)
      bool allow_denorm_control;
      device->vk_info.shader_extension_count = 0;
  
@@ -357,6 +371,49 @@ index c9d580b2..20120829 100644
  
      if (d3d12_device_determine_additional_typed_uav_support(device))
      {
+diff --git a/libs/vkd3d/memory.c b/libs/vkd3d/memory.c
+index 4184f92a..cf6950a8 100644
+--- a/libs/vkd3d/memory.c
++++ b/libs/vkd3d/memory.c
+@@ -912,7 +912,6 @@ void vkd3d_free_device_memory(struct d3d12_device *device, const struct vkd3d_de
+     VK_CALL(vkFreeMemory(device->vk_device, allocation->vk_memory, NULL));
+     rebar_budget = !!(device->memory_info.rebar_budget_mask & (1u << allocation->vk_memory_type));
+ 
+-    if (rebar_budget || VKD3D_CONFIG_FLAG_IS_SET(LOG_MEMORY_BUDGET))
+     {
+         type_current = &device->memory_info.type_current[allocation->vk_memory_type];
+         pthread_mutex_lock(&device->memory_info.budget_lock);
+@@ -1078,6 +1077,22 @@ static HRESULT vkd3d_try_allocate_device_memory(struct d3d12_device *device,
+                         allocate_info.allocationSize, heap_index, heap_size);
+                 continue;
+             }
++
++            {
++                uint64_t cur_used;
++                if (!(rebar_budget && respect_budget))
++                    pthread_mutex_lock(&memory_info->budget_lock);
++                cur_used = memory_info->type_current[candidate_type_index];
++                if (!(rebar_budget && respect_budget))
++                    pthread_mutex_unlock(&memory_info->budget_lock);
++
++                if (cur_used + allocate_info.allocationSize > heap_size)
++                {
++                    if (rebar_budget && respect_budget)
++                        pthread_mutex_unlock(&memory_info->budget_lock);
++                    continue;
++                }
++            }
+         }
+ 
+         /* Not a hard limit, but may fail at a driver level */
+@@ -1115,7 +1130,6 @@ static HRESULT vkd3d_try_allocate_device_memory(struct d3d12_device *device,
+                 VK_OBJECT_TYPE_DEVICE_MEMORY, (uint64_t)allocation->vk_memory, &info);
+     }
+ 
+-    if (rebar_budget || VKD3D_CONFIG_FLAG_IS_SET(LOG_MEMORY_BUDGET))
+     {
+         type_current = &memory_info->type_current[allocate_info.memoryTypeIndex];
+ 
 diff --git a/libs/vkd3d/meson.build b/libs/vkd3d/meson.build
 index 2ed3fc31..84c43e66 100644
 --- a/libs/vkd3d/meson.build
@@ -599,7 +656,7 @@ index 65073d89..52910e28 100644
  
      info->non_cpu_accessible_domain.buffer_type_mask = buffer_type_mask;
 diff --git a/libs/vkd3d/state.c b/libs/vkd3d/state.c
-index 8a552e22..2e6d5ca2 100644
+index 8a552e22..857f7bb2 100644
 --- a/libs/vkd3d/state.c
 +++ b/libs/vkd3d/state.c
 @@ -3196,7 +3196,8 @@ static HRESULT vkd3d_setup_shader_stage(struct d3d12_pipeline_state *state, stru
@@ -644,7 +701,16 @@ index 8a552e22..2e6d5ca2 100644
      {
          ERR("Failed to create fragment output pipeline, vr %d.\n", vr);
          return VK_NULL_HANDLE;
-@@ -6753,8 +6755,8 @@ static VkResult d3d12_pipeline_state_link_pipeline_variant(struct d3d12_pipeline
+@@ -6014,6 +6016,8 @@ static HRESULT d3d12_pipeline_state_init_graphics_create_info(struct d3d12_pipel
+     rs_stream_info_from_d3d12(&graphics->rs_stream_info, &graphics->rs_desc, so_desc, vk_info);
+     if (vk_info->EXT_conservative_rasterization)
+         rs_conservative_info_from_d3d12(&graphics->rs_conservative_info, &graphics->rs_desc, &desc->rasterizer_state);
++    else if (desc->rasterizer_state.ConservativeRaster != D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF)
++        FIXME("Conservative rasterization requested (%#x) but unsupported; ignoring.\n", desc->rasterizer_state.ConservativeRaster);
+     if (vk_info->EXT_depth_clip_enable)
+         rs_depth_clip_info_from_d3d12(&graphics->rs_depth_clip_info, &graphics->rs_desc, &desc->rasterizer_state);
+ 
+@@ -6753,8 +6757,8 @@ static VkResult d3d12_pipeline_state_link_pipeline_variant(struct d3d12_pipeline
      if (flags2.flags)
          vk_prepend_struct(&create_info, &flags2);
  
@@ -655,7 +721,7 @@ index 8a552e22..2e6d5ca2 100644
  
      if (vkd3d_queue_timeline_trace_cookie_is_valid(cookie))
      {
-@@ -6964,7 +6966,7 @@ VkPipeline d3d12_pipeline_state_create_pipeline_variant(struct d3d12_pipeline_st
+@@ -6964,7 +6968,7 @@ VkPipeline d3d12_pipeline_state_create_pipeline_variant(struct d3d12_pipeline_st
      if (flags2.flags)
          vk_prepend_struct(&pipeline_desc, &flags2);
  
@@ -664,7 +730,7 @@ index 8a552e22..2e6d5ca2 100644
  
      if (vkd3d_queue_timeline_trace_cookie_is_valid(cookie))
      {
-@@ -7014,7 +7016,7 @@ VkPipeline d3d12_pipeline_state_create_pipeline_variant(struct d3d12_pipeline_st
+@@ -7014,7 +7018,7 @@ VkPipeline d3d12_pipeline_state_create_pipeline_variant(struct d3d12_pipeline_st
          pipeline_desc.pStages = state->graphics.stages;
  
          cookie = vkd3d_queue_timeline_trace_register_pso_compile(&device->queue_timeline_trace);
@@ -673,7 +739,7 @@ index 8a552e22..2e6d5ca2 100644
  
          if (vkd3d_queue_timeline_trace_cookie_is_valid(cookie))
          {
-@@ -7435,6 +7437,23 @@ static HRESULT vkd3d_bindless_state_add_binding(struct vkd3d_bindless_state *bin
+@@ -7435,6 +7439,23 @@ static HRESULT vkd3d_bindless_state_add_binding(struct vkd3d_bindless_state *bin
      vk_binding->binding = set_info->binding_index;
      vk_binding->descriptorType = set_info->vk_descriptor_type;
      vk_binding->descriptorCount = d3d12_max_descriptor_count_from_heap_type(device, set_info->heap_type);
