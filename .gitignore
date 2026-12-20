@@ -1,0 +1,8 @@
+build*/
+*.dll
+*.exe
+*.o
+*.a
+*.bak
+*.log
+*.dmp

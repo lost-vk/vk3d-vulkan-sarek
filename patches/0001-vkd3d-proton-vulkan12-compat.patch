@@ -1,0 +1,922 @@
+diff --git a/include/vkd3d.h b/include/vkd3d.h
+index b0fb0793..487cb8f4 100644
+--- a/include/vkd3d.h
++++ b/include/vkd3d.h
+@@ -50,7 +50,7 @@
+ 
+ #include <stdbool.h>
+ 
+-#define VKD3D_MIN_API_VERSION VK_API_VERSION_1_3
++#define VKD3D_MIN_API_VERSION VK_API_VERSION_1_2
+ #define VKD3D_MAX_API_VERSION VK_API_VERSION_1_3
+ 
+ #ifdef __cplusplus
+diff --git a/libs/vkd3d/command.c b/libs/vkd3d/command.c
+index c97af6a0..15992029 100644
+--- a/libs/vkd3d/command.c
++++ b/libs/vkd3d/command.c
+@@ -4525,7 +4525,7 @@ static void d3d12_command_list_load_attachment(struct d3d12_command_list *list,
+ 
+     if (load_op == VK_ATTACHMENT_LOAD_OP_CLEAR)
+     {
+-        VK_CALL(vkCmdBeginRendering(list->cmd.vk_command_buffer, &rendering_info));
++        vkd3d_cmd_begin_rendering(list->device, list->cmd.vk_command_buffer, &rendering_info);
+ 
+         if (!clear_op)
+         {
+@@ -4533,7 +4533,7 @@ static void d3d12_command_list_load_attachment(struct d3d12_command_list *list,
+                     clear_aspects, clear_value, rect_count, rects);
+         }
+ 
+-        VK_CALL(vkCmdEndRendering(list->cmd.vk_command_buffer));
++        vkd3d_cmd_end_rendering(list->device, list->cmd.vk_command_buffer);
+         d3d12_command_list_sync_tiler_renderpass_writes(list, &rendering_info);
+     }
+ 
+@@ -6036,7 +6036,7 @@ static void d3d12_command_list_end_rendering(struct d3d12_command_list *list)
+     bool suspend_resume;
+     VkResult vr;
+ 
+-    VK_CALL(vkCmdEndRendering(list->cmd.vk_command_buffer));
++    vkd3d_cmd_end_rendering(list->device, list->cmd.vk_command_buffer);
+     if (!vkd3d_debug_control_is_test_suite())
+         d3d12_command_list_debug_mark_end_region(list);
+ 
+@@ -6075,8 +6075,8 @@ static void d3d12_command_list_end_rendering(struct d3d12_command_list *list)
+         }
+ 
+         d3d12_command_list_debug_mark_begin_region_cmd(list, suspend->vk_fixup_cmd_buffer, "Suspend Store");
+-        VK_CALL(vkCmdBeginRendering(suspend->vk_fixup_cmd_buffer, &list->rendering_info.info));
+-        VK_CALL(vkCmdEndRendering(suspend->vk_fixup_cmd_buffer));
++        vkd3d_cmd_begin_rendering(list->device, suspend->vk_fixup_cmd_buffer, &list->rendering_info.info);
++        vkd3d_cmd_end_rendering(list->device, suspend->vk_fixup_cmd_buffer);
+         d3d12_command_list_debug_mark_end_region_cmd(list, suspend->vk_fixup_cmd_buffer);
+         list->rendering_info.info.flags &= ~VK_RENDERING_RESUMING_BIT;
+ 
+@@ -6111,8 +6111,8 @@ static void d3d12_command_list_end_rendering(struct d3d12_command_list *list)
+             d3d12_command_list_reset_render_pass_store_resolve(list, false);
+         }
+ 
+-        VK_CALL(vkCmdBeginRendering(list->cmd.vk_command_buffer, &list->rendering_info.info));
+-        VK_CALL(vkCmdEndRendering(list->cmd.vk_command_buffer));
++        vkd3d_cmd_begin_rendering(list->device, list->cmd.vk_command_buffer, &list->rendering_info.info);
++        vkd3d_cmd_end_rendering(list->device, list->cmd.vk_command_buffer);
+         list->rendering_info.info.flags &= ~VK_RENDERING_RESUMING_BIT;
+ 
+         /* We may need to restore the resolve modes if we got interrupted in the middle of a render pass. */
+@@ -8857,8 +8857,8 @@ static void d3d12_command_list_begin_rendering(struct d3d12_command_list *list)
+             list->rendering_info.stencil.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+         }
+ 
+-        VK_CALL(vkCmdBeginRendering(resume->vk_fixup_cmd_buffer, &list->rendering_info.info));
+-        VK_CALL(vkCmdEndRendering(resume->vk_fixup_cmd_buffer));
++        vkd3d_cmd_begin_rendering(list->device, resume->vk_fixup_cmd_buffer, &list->rendering_info.info);
++        vkd3d_cmd_end_rendering(list->device, resume->vk_fixup_cmd_buffer);
+         d3d12_command_list_debug_mark_end_region_cmd(list, resume->vk_fixup_cmd_buffer);
+         VK_CALL(vkEndCommandBuffer(resume->vk_fixup_cmd_buffer));
+ 
+@@ -8873,7 +8873,7 @@ static void d3d12_command_list_begin_rendering(struct d3d12_command_list *list)
+         }
+ 
+         list->rendering_info.info.flags |= VK_RENDERING_RESUMING_BIT;
+-        VK_CALL(vkCmdBeginRendering(list->cmd.vk_command_buffer, &list->rendering_info.info));
++        vkd3d_cmd_begin_rendering(list->device, list->cmd.vk_command_buffer, &list->rendering_info.info);
+         list->rendering_info.info.flags &= ~(VK_RENDERING_RESUMING_BIT | VK_RENDERING_SUSPENDING_BIT);
+ 
+         d3d12_command_list_copy_render_pass_suspend_resume_compat(list, resume);
+@@ -8888,12 +8888,12 @@ static void d3d12_command_list_begin_rendering(struct d3d12_command_list *list)
+     {
+         /* If we call Close() with this renderpass still active, we speculate that we can use suspend/resume. */
+         list->rendering_info.info.flags |= VK_RENDERING_SUSPENDING_BIT;
+-        VK_CALL(vkCmdBeginRendering(list->cmd.vk_command_buffer, &list->rendering_info.info));
++        vkd3d_cmd_begin_rendering(list->device, list->cmd.vk_command_buffer, &list->rendering_info.info);
+         list->rendering_info.info.flags &= ~VK_RENDERING_SUSPENDING_BIT;
+     }
+     else
+     {
+-        VK_CALL(vkCmdBeginRendering(list->cmd.vk_command_buffer, &list->rendering_info.info));
++        vkd3d_cmd_begin_rendering(list->device, list->cmd.vk_command_buffer, &list->rendering_info.info);
+     }
+ }
+ 
+@@ -9194,18 +9194,29 @@ static bool d3d12_command_list_update_index_buffer(struct d3d12_command_list *li
+ 
+     if (list->index_buffer.is_dirty)
+     {
+-        if (list->index_buffer.buffer)
++        if (vk_procs->vkCmdBindIndexBuffer2KHR)
+         {
+-            VK_CALL(vkCmdBindIndexBuffer2KHR(list->cmd.vk_command_buffer, list->index_buffer.buffer,
+-                    list->index_buffer.offset, list->index_buffer.size, list->index_buffer.vk_type));
++            if (list->index_buffer.buffer)
++            {
++                VK_CALL(vkCmdBindIndexBuffer2KHR(list->cmd.vk_command_buffer, list->index_buffer.buffer,
++                        list->index_buffer.offset, list->index_buffer.size, list->index_buffer.vk_type));
++            }
++            else
++            {
++                VK_CALL(vkCmdBindIndexBuffer2KHR(list->cmd.vk_command_buffer, VK_NULL_HANDLE, 0, 0, VK_INDEX_TYPE_UINT16));
++            }
+         }
+-        else
++        else if (list->index_buffer.buffer)
+         {
+-            VK_CALL(vkCmdBindIndexBuffer2KHR(list->cmd.vk_command_buffer, VK_NULL_HANDLE, 0, 0, VK_INDEX_TYPE_UINT16));
++            VK_CALL(vkCmdBindIndexBuffer(list->cmd.vk_command_buffer, list->index_buffer.buffer,
++                    list->index_buffer.offset, list->index_buffer.vk_type));
+         }
+         list->index_buffer.is_dirty = false;
+     }
+ 
++    if (!list->index_buffer.buffer && !vk_procs->vkCmdBindIndexBuffer2KHR)
++        return false;
++
+     return true;
+ }
+ 
+@@ -10178,7 +10189,7 @@ static void d3d12_command_list_copy_image(struct d3d12_command_list *list,
+         }
+ 
+         d3d12_command_list_debug_mark_begin_region(list, "CopyRenderPass");
+-        VK_CALL(vkCmdBeginRendering(list->cmd.vk_command_buffer, &rendering_info));
++        vkd3d_cmd_begin_rendering(list->device, list->cmd.vk_command_buffer, &rendering_info);
+         VK_CALL(vkCmdBindPipeline(list->cmd.vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_info.vk_pipeline));
+         VK_CALL(vkCmdSetViewport(list->cmd.vk_command_buffer, 0, 1, &viewport));
+         VK_CALL(vkCmdSetScissor(list->cmd.vk_command_buffer, 0, 1, &rendering_info.renderArea));
+@@ -10203,7 +10214,7 @@ static void d3d12_command_list_copy_image(struct d3d12_command_list *list,
+             VK_CALL(vkCmdDraw(list->cmd.vk_command_buffer, 3, region->dstSubresource.layerCount, 0, 0));
+         }
+ 
+-        VK_CALL(vkCmdEndRendering(list->cmd.vk_command_buffer));
++        vkd3d_cmd_end_rendering(list->device, list->cmd.vk_command_buffer);
+         d3d12_command_list_debug_mark_end_region(list);
+ 
+ cleanup:
+@@ -12638,7 +12649,7 @@ cleanup_compute:
+                 attachment_info.imageView = dst_view->vk_image_view;
+             }
+ 
+-            VK_CALL(vkCmdBeginRendering(list->cmd.vk_command_buffer, &rendering_info));
++            vkd3d_cmd_begin_rendering(list->device, list->cmd.vk_command_buffer, &rendering_info);
+ 
+             if (path == VKD3D_RESOLVE_IMAGE_PATH_RENDER_PASS_PIPELINE)
+             {
+@@ -12700,7 +12711,7 @@ cleanup_compute:
+                 }
+             }
+ 
+-            VK_CALL(vkCmdEndRendering(list->cmd.vk_command_buffer));
++            vkd3d_cmd_end_rendering(list->device, list->cmd.vk_command_buffer);
+ 
+ cleanup_graphics:
+             if (dst_view)
+@@ -19978,7 +19989,7 @@ static void d3d12_command_list_decode_sampler_feedback(struct d3d12_command_list
+             viewport.width = (float)rendering_info.renderArea.extent.width;
+             viewport.height = (float)rendering_info.renderArea.extent.height;
+ 
+-            VK_CALL(vkCmdBeginRendering(list->cmd.vk_command_buffer, &rendering_info));
++            vkd3d_cmd_begin_rendering(list->device, list->cmd.vk_command_buffer, &rendering_info);
+             VK_CALL(vkCmdBindPipeline(list->cmd.vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                     pipeline_info.vk_pipeline));
+             VK_CALL(vkCmdSetViewport(list->cmd.vk_command_buffer, 0, 1, &viewport));
+@@ -19989,7 +20000,7 @@ static void d3d12_command_list_decode_sampler_feedback(struct d3d12_command_list
+                     sizeof(args), &args);
+ 
+             VK_CALL(vkCmdDraw(list->cmd.vk_command_buffer, 3, dst_image_view_desc.layer_count, 0, 0));
+-            VK_CALL(vkCmdEndRendering(list->cmd.vk_command_buffer));
++            vkd3d_cmd_end_rendering(list->device, list->cmd.vk_command_buffer);
+ 
+             dst_image_view_desc.miplevel_idx++;
+             args.mip_level++;
+@@ -24489,6 +24500,9 @@ VKD3D_METHODENTRY(HRESULT) d3d12_command_queue_Signal(ID3D12CommandQueue *iface,
+ 
+     TRACE("iface %p, fence %p, value %#"PRIx64".\n", iface, fence_iface, value);
+ 
++    if (!fence_iface)
++        return E_INVALIDARG;
++
+     d3d12_fence_iface_inc_ref((d3d12_fence_iface *)fence_iface);
+ 
+     sub.type = VKD3D_SUBMISSION_SIGNAL;
+@@ -24507,6 +24521,9 @@ VKD3D_METHODENTRY(HRESULT) d3d12_command_queue_Wait(ID3D12CommandQueue *iface,
+ 
+     TRACE("iface %p, fence %p, value %#"PRIx64".\n", iface, fence_iface, value);
+ 
++    if (!fence_iface)
++        return E_INVALIDARG;
++
+     d3d12_fence_iface_inc_ref((d3d12_fence_iface *)fence_iface);
+ 
+     if (!is_shared_ID3D12Fence(fence_iface))
+diff --git a/libs/vkd3d/device.c b/libs/vkd3d/device.c
+index c9d580b2..20120829 100644
+--- a/libs/vkd3d/device.c
++++ b/libs/vkd3d/device.c
+@@ -67,6 +67,8 @@ static const struct vkd3d_optional_extension_info optional_device_extensions[] =
+ {
+     /* KHR extensions */
+     VK_EXTENSION(KHR_PUSH_DESCRIPTOR, KHR_push_descriptor),
++    VK_EXTENSION(KHR_SYNCHRONIZATION_2, KHR_synchronization2),
++    VK_EXTENSION(KHR_COPY_COMMANDS_2, KHR_copy_commands2),
+     VK_EXTENSION(KHR_PIPELINE_LIBRARY, KHR_pipeline_library),
+     VK_EXTENSION_DISABLE_COND(KHR_RAY_TRACING_PIPELINE, KHR_ray_tracing_pipeline, VKD3D_CONFIG_FLAG_STATIC(NO_DXR)),
+     VK_EXTENSION_DISABLE_COND(KHR_ACCELERATION_STRUCTURE, KHR_acceleration_structure, VKD3D_CONFIG_FLAG_STATIC(NO_DXR)),
+@@ -119,7 +121,10 @@ static const struct vkd3d_optional_extension_info optional_device_extensions[] =
+     VK_EXTENSION(EXT_SHADER_STENCIL_EXPORT, EXT_shader_stencil_export),
+     VK_EXTENSION(EXT_TRANSFORM_FEEDBACK, EXT_transform_feedback),
+     VK_EXTENSION(EXT_VERTEX_ATTRIBUTE_DIVISOR, EXT_vertex_attribute_divisor),
++    VK_EXTENSION(EXT_EXTENDED_DYNAMIC_STATE, EXT_extended_dynamic_state),
+     VK_EXTENSION(EXT_EXTENDED_DYNAMIC_STATE_2, EXT_extended_dynamic_state2),
++    VK_EXTENSION(EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION, EXT_shader_demote_to_helper_invocation),
++    VK_EXTENSION(EXT_TEXEL_BUFFER_ALIGNMENT, EXT_texel_buffer_alignment),
+     VK_EXTENSION(EXT_EXTENDED_DYNAMIC_STATE_3, EXT_extended_dynamic_state3),
+     VK_EXTENSION(EXT_EXTERNAL_MEMORY_HOST, EXT_external_memory_host),
+     VK_EXTENSION(EXT_SHADER_IMAGE_ATOMIC_INT64, EXT_shader_image_atomic_int64),
+@@ -1317,12 +1322,33 @@ static void vkd3d_physical_device_info_init(struct vkd3d_physical_device_info *i
+         vk_prepend_struct(&info->properties2, &info->vertex_divisor_properties);
+     }
+ 
++    if (vulkan_info->KHR_synchronization2)
++    {
++        info->synchronization2_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR;
++        vk_prepend_struct(&info->features2, &info->synchronization2_features);
++    }
++
++    if (vulkan_info->EXT_extended_dynamic_state)
++    {
++        info->extended_dynamic_state_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT;
++        vk_prepend_struct(&info->features2, &info->extended_dynamic_state_features);
++    }
++
+     if (vulkan_info->EXT_extended_dynamic_state2)
+     {
+         info->extended_dynamic_state2_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT;
+         vk_prepend_struct(&info->features2, &info->extended_dynamic_state2_features);
+     }
+ 
++    if (vulkan_info->EXT_shader_demote_to_helper_invocation)
++    {
++        info->demote_to_helper_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DEMOTE_TO_HELPER_INVOCATION_FEATURES_EXT;
++        vk_prepend_struct(&info->features2, &info->demote_to_helper_features);
++    }
++
++    info->texel_buffer_alignment_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TEXEL_BUFFER_ALIGNMENT_PROPERTIES_EXT;
++    vk_prepend_struct(&info->properties2, &info->texel_buffer_alignment_properties);
++
+     if (vulkan_info->EXT_extended_dynamic_state3)
+     {
+         info->extended_dynamic_state3_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT;
+@@ -2607,10 +2633,41 @@ static HRESULT vkd3d_init_device_caps(struct d3d12_device *device,
+             physical_device_info->vulkan_1_3_properties.uniformTexelBufferOffsetSingleTexelAlignment ||
+             physical_device_info->vulkan_1_3_properties.uniformTexelBufferOffsetAlignmentBytes == 1;
+ 
++    if (device->api_version < VK_API_VERSION_1_3)
++    {
++        if (vulkan_info->KHR_synchronization2)
++            physical_device_info->vulkan_1_3_features.synchronization2 = physical_device_info->synchronization2_features.synchronization2;
++        if (vulkan_info->EXT_shader_demote_to_helper_invocation)
++            physical_device_info->vulkan_1_3_features.shaderDemoteToHelperInvocation = physical_device_info->demote_to_helper_features.shaderDemoteToHelperInvocation;
++        if (physical_device_info->texel_buffer_alignment_properties.storageTexelBufferOffsetSingleTexelAlignment ||
++                physical_device_info->texel_buffer_alignment_properties.uniformTexelBufferOffsetSingleTexelAlignment)
++        {
++            physical_device_info->vulkan_1_3_properties.storageTexelBufferOffsetSingleTexelAlignment =
++                    physical_device_info->texel_buffer_alignment_properties.storageTexelBufferOffsetSingleTexelAlignment;
++            physical_device_info->vulkan_1_3_properties.uniformTexelBufferOffsetSingleTexelAlignment =
++                    physical_device_info->texel_buffer_alignment_properties.uniformTexelBufferOffsetSingleTexelAlignment;
++            single_storage_texel = physical_device_info->vulkan_1_3_properties.storageTexelBufferOffsetSingleTexelAlignment;
++            single_uniform_texel = physical_device_info->vulkan_1_3_properties.uniformTexelBufferOffsetSingleTexelAlignment;
++        }
++        if (!physical_device_info->vulkan_1_3_properties.minSubgroupSize)
++            physical_device_info->vulkan_1_3_properties.minSubgroupSize =
++                    physical_device_info->vulkan_1_1_properties.subgroupSize ? physical_device_info->vulkan_1_1_properties.subgroupSize : 32;
++        if (!physical_device_info->vulkan_1_3_properties.maxSubgroupSize)
++            physical_device_info->vulkan_1_3_properties.maxSubgroupSize =
++                    physical_device_info->vulkan_1_1_properties.subgroupSize ? physical_device_info->vulkan_1_1_properties.subgroupSize : 32;
++        vk_remove_struct(&physical_device_info->features2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES);
++    }
++
+     if (!single_storage_texel || !single_uniform_texel)
+     {
+-        ERR("Lacking support for single texel alignment.\n");
+-        return E_INVALIDARG;
++        if (device->api_version < VK_API_VERSION_1_3)
++            WARN("Single texel alignment partial/unsupported on Vulkan 1.2 (storage=%u, uniform=%u); continuing.\n",
++                    single_storage_texel, single_uniform_texel);
++        else
++        {
++            ERR("Lacking support for single texel alignment.\n");
++            return E_INVALIDARG;
++        }
+     }
+ 
+     /* Disable unused Vulkan features. The following features need to remain enabled
+@@ -2746,8 +2803,7 @@ static HRESULT vkd3d_init_device_caps(struct d3d12_device *device,
+     if (!physical_device_info->maintenance_5_features.maintenance5 ||
+             !physical_device_info->maintenance_6_features.maintenance6)
+     {
+-        ERR("maintenance5 and/or maintenance6 not supported by this implementation. This is required for correct operation.\n");
+-        return E_INVALIDARG;
++        WARN("maintenance5 and/or maintenance6 not supported; enabling Vulkan 1.2 compatibility paths.\n");
+     }
+ 
+     if (physical_device_info->cooperative_matrix_features.cooperativeMatrix)
+@@ -3390,6 +3446,7 @@ static HRESULT vkd3d_create_vk_device(struct d3d12_device *device,
+     device->vk_info.extension_count = device_info.enabledExtensionCount;
+     device->vk_info.extension_names = extensions;
+ 
++    vkd3d_rp_compat_init(device);
+     d3d12_device_init_workarounds(device);
+     d3d12_device_init_vendor_hacks(device);
+ 
+@@ -4049,6 +4106,7 @@ static void d3d12_device_destroy(struct d3d12_device *device)
+     if (device->device_info.fault_features.deviceFaultReportMasked)
+         d3d12_device_poll_device_faults(device, 0);
+ 
++    vkd3d_rp_compat_cleanup(device);
+     vkd3d_free((void *)device->vk_info.extension_names);
+     VK_CALL(vkDestroyDevice(device->vk_device, NULL));
+     rwlock_destroy(&device->fragment_output_lock);
+@@ -10198,10 +10256,16 @@ static void vkd3d_init_shader_extensions(struct d3d12_device *device)
+     bool allow_denorm_control;
+     device->vk_info.shader_extension_count = 0;
+ 
+-    device->vk_info.shader_extensions[device->vk_info.shader_extension_count++] =
+-            VKD3D_SHADER_TARGET_EXTENSION_SPV_KHR_INTEGER_DOT_PRODUCT;
+-    device->vk_info.shader_extensions[device->vk_info.shader_extension_count++] =
+-            VKD3D_SHADER_TARGET_EXTENSION_SPV_EXT_DEMOTE_TO_HELPER_INVOCATION;
++    if (device->device_info.vulkan_1_3_features.shaderIntegerDotProduct)
++    {
++        device->vk_info.shader_extensions[device->vk_info.shader_extension_count++] =
++                VKD3D_SHADER_TARGET_EXTENSION_SPV_KHR_INTEGER_DOT_PRODUCT;
++    }
++    if (device->device_info.vulkan_1_3_features.shaderDemoteToHelperInvocation)
++    {
++        device->vk_info.shader_extensions[device->vk_info.shader_extension_count++] =
++                VKD3D_SHADER_TARGET_EXTENSION_SPV_EXT_DEMOTE_TO_HELPER_INVOCATION;
++    }
+ 
+     if (d3d12_device_determine_additional_typed_uav_support(device))
+     {
+diff --git a/libs/vkd3d/meson.build b/libs/vkd3d/meson.build
+index 2ed3fc31..84c43e66 100644
+--- a/libs/vkd3d/meson.build
++++ b/libs/vkd3d/meson.build
+@@ -78,6 +78,7 @@ vkd3d_src = [
+   'memory.c',
+   'meta.c',
+   'meta_commands.c',
++  'renderpass_compat.c',
+   'resource.c',
+   'state.c',
+   'utils.c',
+diff --git a/libs/vkd3d/meta.c b/libs/vkd3d/meta.c
+index 1669645b..3bab4a66 100644
+--- a/libs/vkd3d/meta.c
++++ b/libs/vkd3d/meta.c
+@@ -401,8 +401,8 @@ static VkResult vkd3d_meta_create_graphics_pipeline(struct vkd3d_meta_ops *meta_
+         vk_prepend_struct(&pipeline_info, &flags2);
+ 
+     cookie = vkd3d_queue_timeline_trace_register_pso_compile(&meta_ops->device->queue_timeline_trace);
+-    if ((vr = VK_CALL(vkCreateGraphicsPipelines(meta_ops->device->vk_device,
+-            VK_NULL_HANDLE, 1, &pipeline_info, NULL, vk_pipeline))))
++    if ((vr = vkd3d_create_graphics_pipelines(meta_ops->device,
++            VK_NULL_HANDLE, 1, &pipeline_info, vk_pipeline)))
+         ERR("Failed to create graphics pipeline, vr %d.\n", vr);
+     vkd3d_queue_timeline_trace_complete_pso_compile(&meta_ops->device->queue_timeline_trace, cookie, 0, "META GFX");
+ 
+@@ -2071,6 +2071,7 @@ static HRESULT vkd3d_dstorage_ops_init(struct vkd3d_dstorage_ops *dstorage_ops,
+         return hresult_from_vk_result(vr);
+ 
+     if (!d3d12_device_use_nv_memory_decompression(device) &&
++            device->device_info.vulkan_1_2_features.vulkanMemoryModel &&
+             device->device_info.vulkan_1_2_features.storageBuffer8BitAccess &&
+             device->device_info.features2.features.shaderInt16 &&
+             device->device_info.features2.features.shaderInt64 &&
+diff --git a/libs/vkd3d/resource.c b/libs/vkd3d/resource.c
+index 65073d89..52910e28 100644
+--- a/libs/vkd3d/resource.c
++++ b/libs/vkd3d/resource.c
+@@ -28,6 +28,47 @@
+ #include "vkd3d_descriptor_debug.h"
+ #include "hashmap.h"
+ 
++static void vkd3d_get_device_buffer_memory_requirements(struct d3d12_device *device,
++        const VkDeviceBufferMemoryRequirements *info, VkMemoryRequirements2 *requirements)
++{
++    const struct vkd3d_vk_device_procs *vk_procs = &device->vk_procs;
++    VkBuffer buffer = VK_NULL_HANDLE;
++
++    if (vk_procs->vkGetDeviceBufferMemoryRequirements)
++    {
++        VK_CALL(vkGetDeviceBufferMemoryRequirements(device->vk_device, info, requirements));
++        return;
++    }
++
++    memset(&requirements->memoryRequirements, 0, sizeof(requirements->memoryRequirements));
++    if (VK_CALL(vkCreateBuffer(device->vk_device, info->pCreateInfo, NULL, &buffer)) == VK_SUCCESS)
++    {
++        VK_CALL(vkGetBufferMemoryRequirements(device->vk_device, buffer, &requirements->memoryRequirements));
++        VK_CALL(vkDestroyBuffer(device->vk_device, buffer, NULL));
++    }
++}
++
++static void vkd3d_get_device_image_memory_requirements(struct d3d12_device *device,
++        const VkDeviceImageMemoryRequirements *info, VkMemoryRequirements2 *requirements)
++{
++    const struct vkd3d_vk_device_procs *vk_procs = &device->vk_procs;
++    VkImage image = VK_NULL_HANDLE;
++
++    if (vk_procs->vkGetDeviceImageMemoryRequirements)
++    {
++        VK_CALL(vkGetDeviceImageMemoryRequirements(device->vk_device, info, requirements));
++        return;
++    }
++
++    memset(&requirements->memoryRequirements, 0, sizeof(requirements->memoryRequirements));
++    if (VK_CALL(vkCreateImage(device->vk_device, info->pCreateInfo, NULL, &image)) == VK_SUCCESS)
++    {
++        VK_CALL(vkGetImageMemoryRequirements(device->vk_device, image, &requirements->memoryRequirements));
++        VK_CALL(vkDestroyImage(device->vk_device, image, NULL));
++    }
++}
++
++
+ #define VKD3D_NULL_SRV_FORMAT DXGI_FORMAT_R8G8B8A8_UNORM
+ #define VKD3D_NULL_UAV_FORMAT DXGI_FORMAT_R32_UINT
+ 
+@@ -112,10 +153,12 @@ HRESULT vkd3d_create_buffer_explicit_usage(struct d3d12_device *device,
+     buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+     buffer_info.size = size;
+ 
++    buffer_info.usage = (VkBufferUsageFlags)vk_usage_flags;
+     memset(&flags2, 0, sizeof(flags2));
+     flags2.sType = VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR;
+     flags2.usage = vk_usage_flags;
+-    vk_prepend_struct(&buffer_info, &flags2);
++    if (device->vk_info.KHR_maintenance5)
++        vk_prepend_struct(&buffer_info, &flags2);
+ 
+     /* Buffers have implicit SIMULTANEOUS_USAGE rules, which imply some level of CONCURRENT access.
+      * We'll need to use CONCURRENT here to be fully spec compliant. */
+@@ -222,7 +265,9 @@ HRESULT vkd3d_create_buffer(struct d3d12_device *device,
+     memset(&buffer_info, 0, sizeof(buffer_info));
+     buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+     buffer_info.size = desc->Width;
+-    vk_prepend_struct(&buffer_info, &buffer_usage);
++    buffer_info.usage = (VkBufferUsageFlags)buffer_usage.usage;
++    if (device->vk_info.KHR_maintenance5)
++        vk_prepend_struct(&buffer_info, &buffer_usage);
+ 
+     /* This is only used by OpenExistingHeapFrom*,
+      * and external host memory is the only way for us to do CROSS_ADAPTER. */
+@@ -273,10 +318,17 @@ HRESULT vkd3d_create_buffer(struct d3d12_device *device,
+     if (desc->Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL))
+         FIXME("Unsupported resource flags %#x.\n", desc->Flags);
+ 
+-    if (desc->Width > device->device_info.vulkan_1_3_properties.maxBufferSize)
+     {
+-        FIXME("Buffer size %"PRIu64" exceeds maxBufferSize of %"PRIu64".\n",
+-                desc->Width, device->device_info.vulkan_1_3_properties.maxBufferSize);
++        VkDeviceSize max_buffer_size = device->device_info.vulkan_1_3_properties.maxBufferSize;
++        if (!max_buffer_size)
++            max_buffer_size = device->device_info.vulkan_1_1_properties.maxMemoryAllocationSize;
++        if (!max_buffer_size)
++            max_buffer_size = device->device_info.properties2.properties.limits.maxStorageBufferRange;
++        if (desc->Width > max_buffer_size)
++        {
++            FIXME("Buffer size %"PRIu64" exceeds maxBufferSize of %"PRIu64".\n",
++                    desc->Width, max_buffer_size);
++        }
+     }
+ 
+     /* In case we get address binding callbacks, ensure driver knows it's not a sparse bind that happens async. */
+@@ -1266,7 +1318,7 @@ HRESULT vkd3d_get_image_allocation_info(struct d3d12_device *device,
+     requirements.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2;
+     requirements.pNext = NULL;
+ 
+-    VK_CALL(vkGetDeviceImageMemoryRequirements(device->vk_device, &requirement_info, &requirements));
++    vkd3d_get_device_image_memory_requirements(device, &requirement_info, &requirements);
+ 
+     allocation_info->SizeInBytes = requirements.memoryRequirements.size;
+     allocation_info->Alignment = requirements.memoryRequirements.alignment;
+@@ -1284,7 +1336,7 @@ HRESULT vkd3d_get_image_allocation_info(struct d3d12_device *device,
+     if (create_info.image_info.usage & VK_IMAGE_USAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR)
+     {
+         create_info.image_info.usage &= ~VK_IMAGE_USAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR;
+-        VK_CALL(vkGetDeviceImageMemoryRequirements(device->vk_device, &requirement_info, &requirements));
++        vkd3d_get_device_image_memory_requirements(device, &requirement_info, &requirements);
+         allocation_info->SizeInBytes = max(requirements.memoryRequirements.size, allocation_info->SizeInBytes);
+         allocation_info->Alignment = max(requirements.memoryRequirements.alignment, allocation_info->Alignment);
+     }
+@@ -1300,7 +1352,7 @@ HRESULT vkd3d_get_image_allocation_info(struct d3d12_device *device,
+     {
+         /* 0 is effectively an ignore. */
+         create_info.image_alignment_control.maximumRequestedAlignment = 0;
+-        VK_CALL(vkGetDeviceImageMemoryRequirements(device->vk_device, &requirement_info, &requirements));
++        vkd3d_get_device_image_memory_requirements(device, &requirement_info, &requirements);
+         allocation_info->SizeInBytes = max(requirements.memoryRequirements.size, allocation_info->SizeInBytes);
+     }
+ 
+@@ -4299,7 +4351,12 @@ HRESULT d3d12_resource_create_committed(struct d3d12_device *device, const D3D12
+             desc, heap_properties, heap_flags, initial_state, optimized_clear_value,
+             num_castable_formats, castable_formats,
+             &object)))
++    {
++        ERR("d3d12_resource_create failed, hr %#x (dim=%u, fmt=%#x, w=%"PRIu64", h=%u, flags=%#x, state=%#x, heap=%u).\n",
++                (int)hr, (unsigned)desc->Dimension, (unsigned)desc->Format, desc->Width, desc->Height,
++                (unsigned)desc->Flags, (unsigned)initial_state, (unsigned)(heap_properties ? heap_properties->Type : 0));
+         return hr;
++    }
+ 
+     if (d3d12_resource_is_texture(object))
+     {
+@@ -5192,7 +5249,8 @@ bool vkd3d_create_vk_buffer_view(struct d3d12_device *device,
+     memset(&flags2, 0, sizeof(flags2));
+     flags2.sType = VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO;
+     flags2.usage = usage;
+-    vk_prepend_struct(&view_desc, &flags2);
++    if (device->vk_info.KHR_maintenance5)
++        vk_prepend_struct(&view_desc, &flags2);
+ 
+     if ((vr = VK_CALL(vkCreateBufferView(device->vk_device, &view_desc, NULL, vk_view))) < 0)
+         WARN("Failed to create Vulkan buffer view, vr %d.\n", vr);
+@@ -5647,6 +5705,7 @@ static bool init_default_texture_view_desc(struct vkd3d_texture_view_desc *desc,
+     desc->layer_idx = 0;
+     desc->layer_count = d3d12_resource_desc_get_layer_count(&resource->desc);
+     desc->image_usage = 0;
++    desc->samples = vk_samples_from_dxgi_sample_desc(&resource->desc.SampleDesc);
+     desc->w_offset = 0;
+     desc->w_size = UINT_MAX;
+ 
+@@ -5780,6 +5839,8 @@ bool vkd3d_create_texture_view(struct d3d12_device *device, const struct vkd3d_t
+ 
+     object->vk_image_view = vk_view;
+     object->format = desc->format;
++    if (vk_view)
++        vkd3d_view_meta_register(device, vk_view, info.view_desc.format, desc->samples);
+     object->info.texture.vk_view_type = desc->view_type;
+     object->info.texture.aspect_mask = desc->aspect_mask;
+     object->info.texture.miplevel_idx = desc->miplevel_idx;
+@@ -11179,9 +11240,11 @@ HRESULT vkd3d_memory_info_init(struct vkd3d_memory_info *info,
+     memset(&buffer_info, 0, sizeof(buffer_info));
+     buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+     buffer_info.size = 65536;
+-    vk_prepend_struct(&buffer_info, &buffer_usage);
++    buffer_info.usage = (VkBufferUsageFlags)buffer_usage.usage;
++    if (device->vk_info.KHR_maintenance5)
++        vk_prepend_struct(&buffer_info, &buffer_usage);
+ 
+-    VK_CALL(vkGetDeviceBufferMemoryRequirements(device->vk_device, &buffer_requirement_info, &memory_requirements));
++    vkd3d_get_device_buffer_memory_requirements(device, &buffer_requirement_info, &memory_requirements);
+     buffer_type_mask = memory_requirements.memoryRequirements.memoryTypeBits;
+ 
+     if (!d3d12_device_supports_cached_coherent_buffer(device, buffer_type_mask))
+@@ -11209,7 +11272,7 @@ HRESULT vkd3d_memory_info_init(struct vkd3d_memory_info *info,
+     image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+     image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+ 
+-    VK_CALL(vkGetDeviceImageMemoryRequirements(device->vk_device, &image_requirement_info, &memory_requirements));
++    vkd3d_get_device_image_memory_requirements(device, &image_requirement_info, &memory_requirements);
+     sampled_type_mask = memory_requirements.memoryRequirements.memoryTypeBits;
+ 
+     image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+@@ -11221,7 +11284,7 @@ HRESULT vkd3d_memory_info_init(struct vkd3d_memory_info *info,
+             VK_IMAGE_USAGE_SAMPLED_BIT |
+             VK_IMAGE_USAGE_STORAGE_BIT;
+ 
+-    VK_CALL(vkGetDeviceImageMemoryRequirements(device->vk_device, &image_requirement_info, &memory_requirements));
++    vkd3d_get_device_image_memory_requirements(device, &image_requirement_info, &memory_requirements);
+     rt_ds_type_mask = memory_requirements.memoryRequirements.memoryTypeBits;
+ 
+     image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+@@ -11232,7 +11295,7 @@ HRESULT vkd3d_memory_info_init(struct vkd3d_memory_info *info,
+             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+             VK_IMAGE_USAGE_SAMPLED_BIT;
+ 
+-    VK_CALL(vkGetDeviceImageMemoryRequirements(device->vk_device, &image_requirement_info, &memory_requirements));
++    vkd3d_get_device_image_memory_requirements(device, &image_requirement_info, &memory_requirements);
+     rt_ds_type_mask &= memory_requirements.memoryRequirements.memoryTypeBits;
+ 
+     info->non_cpu_accessible_domain.buffer_type_mask = buffer_type_mask;
+diff --git a/libs/vkd3d/state.c b/libs/vkd3d/state.c
+index 8a552e22..2e6d5ca2 100644
+--- a/libs/vkd3d/state.c
++++ b/libs/vkd3d/state.c
+@@ -3196,7 +3196,8 @@ static HRESULT vkd3d_setup_shader_stage(struct d3d12_pipeline_state *state, stru
+             spirv_code->meta.cs_wave_size_min)
+     {
+         uint32_t subgroup_size_alignment = device->d3d12_caps.options1.WaveLaneCountMax;
+-        stage_desc->flags |= VK_PIPELINE_SHADER_STAGE_CREATE_ALLOW_VARYING_SUBGROUP_SIZE_BIT;
++        if (device->device_info.vulkan_1_3_features.subgroupSizeControl)
++            stage_desc->flags |= VK_PIPELINE_SHADER_STAGE_CREATE_ALLOW_VARYING_SUBGROUP_SIZE_BIT;
+ 
+         if (required_subgroup_size_info)
+         {
+@@ -3268,7 +3269,8 @@ static HRESULT vkd3d_setup_shader_stage(struct d3d12_pipeline_state *state, stru
+ 
+         /* If we can, we should be explicit and enable FULL_SUBGROUPS bit as well. This should be default
+          * behavior, but cannot hurt. */
+-        if (stage == VK_SHADER_STAGE_COMPUTE_BIT &&
++        if (device->device_info.vulkan_1_3_features.computeFullSubgroups &&
++                stage == VK_SHADER_STAGE_COMPUTE_BIT &&
+                 !(spirv_code->meta.cs_workgroup_size[0] % subgroup_size_alignment))
+         {
+             stage_desc->flags |= VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT;
+@@ -4532,8 +4534,8 @@ VkPipeline vkd3d_vertex_input_pipeline_create(struct d3d12_device *device,
+     else if (d3d12_device_uses_descriptor_buffers(device))
+         flags2.flags |= VK_PIPELINE_CREATE_2_DESCRIPTOR_BUFFER_BIT_EXT;
+ 
+-    if ((vr = VK_CALL(vkCreateGraphicsPipelines(device->vk_device,
+-            VK_NULL_HANDLE, 1, &create_info, NULL, &vk_pipeline))))
++    if ((vr = vkd3d_create_graphics_pipelines(device,
++            VK_NULL_HANDLE, 1, &create_info, &vk_pipeline)))
+     {
+         ERR("Failed to create vertex input pipeline, vr %d.\n", vr);
+         return VK_NULL_HANDLE;
+@@ -4691,8 +4693,8 @@ VkPipeline vkd3d_fragment_output_pipeline_create(struct d3d12_device *device,
+     else if (d3d12_device_uses_descriptor_buffers(device))
+         flags2.flags |= VK_PIPELINE_CREATE_2_DESCRIPTOR_BUFFER_BIT_EXT;
+ 
+-    if ((vr = VK_CALL(vkCreateGraphicsPipelines(device->vk_device,
+-            VK_NULL_HANDLE, 1, &create_info, NULL, &vk_pipeline))))
++    if ((vr = vkd3d_create_graphics_pipelines(device,
++            VK_NULL_HANDLE, 1, &create_info, &vk_pipeline)))
+     {
+         ERR("Failed to create fragment output pipeline, vr %d.\n", vr);
+         return VK_NULL_HANDLE;
+@@ -6753,8 +6755,8 @@ static VkResult d3d12_pipeline_state_link_pipeline_variant(struct d3d12_pipeline
+     if (flags2.flags)
+         vk_prepend_struct(&create_info, &flags2);
+ 
+-    vr = VK_CALL(vkCreateGraphicsPipelines(state->device->vk_device,
+-            vk_cache, 1, &create_info, NULL, vk_pipeline));
++    vr = vkd3d_create_graphics_pipelines(state->device,
++            vk_cache, 1, &create_info, vk_pipeline);
+ 
+     if (vkd3d_queue_timeline_trace_cookie_is_valid(cookie))
+     {
+@@ -6964,7 +6966,7 @@ VkPipeline d3d12_pipeline_state_create_pipeline_variant(struct d3d12_pipeline_st
+     if (flags2.flags)
+         vk_prepend_struct(&pipeline_desc, &flags2);
+ 
+-    vr = VK_CALL(vkCreateGraphicsPipelines(device->vk_device, vk_cache, 1, &pipeline_desc, NULL, &vk_pipeline));
++    vr = vkd3d_create_graphics_pipelines(device, vk_cache, 1, &pipeline_desc, &vk_pipeline);
+ 
+     if (vkd3d_queue_timeline_trace_cookie_is_valid(cookie))
+     {
+@@ -7014,7 +7016,7 @@ VkPipeline d3d12_pipeline_state_create_pipeline_variant(struct d3d12_pipeline_st
+         pipeline_desc.pStages = state->graphics.stages;
+ 
+         cookie = vkd3d_queue_timeline_trace_register_pso_compile(&device->queue_timeline_trace);
+-        vr = VK_CALL(vkCreateGraphicsPipelines(device->vk_device, vk_cache, 1, &pipeline_desc, NULL, &vk_pipeline));
++        vr = vkd3d_create_graphics_pipelines(device, vk_cache, 1, &pipeline_desc, &vk_pipeline);
+ 
+         if (vkd3d_queue_timeline_trace_cookie_is_valid(cookie))
+         {
+@@ -7435,6 +7437,23 @@ static HRESULT vkd3d_bindless_state_add_binding(struct vkd3d_bindless_state *bin
+     vk_binding->binding = set_info->binding_index;
+     vk_binding->descriptorType = set_info->vk_descriptor_type;
+     vk_binding->descriptorCount = d3d12_max_descriptor_count_from_heap_type(device, set_info->heap_type);
++    {
++        const VkPhysicalDeviceVulkan12Properties *vk12_props = &device->device_info.vulkan_1_2_properties;
++        uint32_t max_bindless = min(
++                min(vk12_props->maxPerStageDescriptorUpdateAfterBindSamplers,
++                    vk12_props->maxDescriptorSetUpdateAfterBindSamplers),
++                min(min(vk12_props->maxPerStageDescriptorUpdateAfterBindUniformBuffers,
++                        vk12_props->maxDescriptorSetUpdateAfterBindUniformBuffers),
++                    min(min(vk12_props->maxPerStageDescriptorUpdateAfterBindStorageBuffers,
++                            vk12_props->maxDescriptorSetUpdateAfterBindStorageBuffers),
++                        min(min(vk12_props->maxPerStageDescriptorUpdateAfterBindSampledImages,
++                                vk12_props->maxDescriptorSetUpdateAfterBindSampledImages),
++                            min(vk12_props->maxPerStageDescriptorUpdateAfterBindStorageImages,
++                                vk12_props->maxDescriptorSetUpdateAfterBindStorageImages)))));
++        uint32_t safe_cap = max_bindless > 256 ? (max_bindless - 256) / 2 : 500000u;
++        if (vk_binding->descriptorCount > safe_cap)
++            vk_binding->descriptorCount = safe_cap;
++    }
+     vk_binding->stageFlags = VK_SHADER_STAGE_ALL;
+     vk_binding->pImmutableSamplers = NULL;
+ 
+diff --git a/libs/vkd3d/swapchain.c b/libs/vkd3d/swapchain.c
+index 14e8f01c..d4dc8828 100644
+--- a/libs/vkd3d/swapchain.c
++++ b/libs/vkd3d/swapchain.c
+@@ -822,6 +822,9 @@ static HRESULT dxgi_vk_swap_chain_reallocate_user_buffers(struct dxgi_vk_swap_ch
+         view_info.format = chain->user.backbuffers[i]->format->vk_format;
+         view_info.image = chain->user.backbuffers[i]->res.vk_image;
+         vr = VK_CALL(vkCreateImageView(chain->queue->device->vk_device, &view_info, NULL, &chain->user.vk_image_views[i]));
++        if (vr >= 0)
++            vkd3d_view_meta_register(chain->queue->device, chain->user.vk_image_views[i],
++                    view_info.format, VK_SAMPLE_COUNT_1_BIT);
+         if (vr < 0)
+         {
+             ERR("Failed to create image view for user image %u.\n", i);
+@@ -2266,7 +2269,9 @@ static void dxgi_vk_swap_chain_recreate_swapchain_in_present_task(struct dxgi_vk
+     for (i = 0; i < chain->present.backbuffer_count; i++)
+     {
+         view_info.image = chain->present.vk_backbuffer_images[i];
+-        VK_CALL(vkCreateImageView(vk_device, &view_info, NULL, &chain->present.vk_backbuffer_image_views[i]));
++        if (VK_CALL(vkCreateImageView(vk_device, &view_info, NULL, &chain->present.vk_backbuffer_image_views[i])) == VK_SUCCESS)
++            vkd3d_view_meta_register(chain->queue->device, chain->present.vk_backbuffer_image_views[i],
++                    view_info.format, VK_SAMPLE_COUNT_1_BIT);
+     }
+ 
+     chain->present.backbuffer_width = swapchain_create_info.imageExtent.width;
+@@ -2497,7 +2502,7 @@ static void dxgi_vk_swap_chain_record_render_pass(struct dxgi_vk_swap_chain *cha
+     }
+     else
+     {
+-        VK_CALL(vkCmdBeginRendering(vk_cmd, &rendering_info));
++        vkd3d_cmd_begin_rendering(chain->queue->device, vk_cmd, &rendering_info);
+ 
+         if (!blank_present)
+         {
+@@ -2529,7 +2534,7 @@ static void dxgi_vk_swap_chain_record_render_pass(struct dxgi_vk_swap_chain *cha
+             VK_CALL(vkCmdDraw(vk_cmd, 3, 1, 0, 0));
+         }
+ 
+-        VK_CALL(vkCmdEndRendering(vk_cmd));
++        vkd3d_cmd_end_rendering(chain->queue->device, vk_cmd);
+     }
+ 
+     if (blit_command)
+diff --git a/libs/vkd3d/utils.c b/libs/vkd3d/utils.c
+index c62fb318..66dce33d 100644
+--- a/libs/vkd3d/utils.c
++++ b/libs/vkd3d/utils.c
+@@ -19,6 +19,7 @@
+ #define VKD3D_DBG_CHANNEL VKD3D_DBG_CHANNEL_API
+ 
+ #include "vkd3d_private.h"
++#include <string.h>
+ 
+ #include <errno.h>
+ 
+@@ -649,11 +650,21 @@ static void vkd3d_get_vk_format_properties(struct d3d12_device *device, VkFormat
+     memset(properties3, 0, sizeof(*properties3));
+     properties3->sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3;
+ 
++    if (!device->vk_info.KHR_maintenance5 && vk_format == VK_FORMAT_A8_UNORM_KHR)
++        return;
++
+     memset(&properties, 0, sizeof(properties));
+     properties.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2;
+     properties.pNext = properties3;
+ 
+     VK_CALL(vkGetPhysicalDeviceFormatProperties2(device->vk_physical_device, vk_format, &properties));
++
++    if (!properties3->linearTilingFeatures)
++        properties3->linearTilingFeatures = properties.formatProperties.linearTilingFeatures;
++    if (!properties3->optimalTilingFeatures)
++        properties3->optimalTilingFeatures = properties.formatProperties.optimalTilingFeatures;
++    if (!properties3->bufferFeatures)
++        properties3->bufferFeatures = properties.formatProperties.bufferFeatures;
+ }
+ 
+ static void vkd3d_init_format_sample_counts(struct d3d12_device *device, struct vkd3d_format *format)
+@@ -668,6 +679,9 @@ static void vkd3d_init_format_sample_counts(struct d3d12_device *device, struct
+     format->supported_sample_counts = 0;
+     format->supported_sparse_sample_counts = 0;
+ 
++    if (!device->vk_info.KHR_maintenance5 && format->vk_format == VK_FORMAT_A8_UNORM_KHR)
++        return;
++
+     memset(&props, 0, sizeof(props));
+     props.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2;
+ 
+@@ -798,7 +812,9 @@ static HRESULT vkd3d_init_formats(struct d3d12_device *device)
+     if (!(formats = vkd3d_calloc(VKD3D_MAX_DXGI_FORMAT + 1, sizeof(*formats))))
+         return E_OUTOFMEMORY;
+ 
+-    vkd3d_get_vk_format_properties(device, VK_FORMAT_A8_UNORM_KHR, &a8_properties);
++    memset(&a8_properties, 0, sizeof(a8_properties));
++    if (device->vk_info.KHR_maintenance5)
++        vkd3d_get_vk_format_properties(device, VK_FORMAT_A8_UNORM_KHR, &a8_properties);
+     vkd3d_get_vk_format_properties(device, VK_FORMAT_R8_UNORM, &r8_properties);
+ 
+     /* Only use the native A8_UNORM format if support is at least as good
+@@ -1556,10 +1572,22 @@ HRESULT vkd3d_load_vk_instance_procs(struct vkd3d_vk_instance_procs *procs,
+ 
+ #define COPY_PARENT_PFN(name) procs->name = parent_procs->name;
+ #define LOAD_DEVICE_PFN(name) \
+-    if (!(procs->name = (void *)procs->vkGetDeviceProcAddr(device, #name))) \
++    if (!(procs->name = (void *)procs->vkGetDeviceProcAddr(device, #name)) && \
++        !(procs->name = (void *)procs->vkGetDeviceProcAddr(device, #name "KHR")) && \
++        !(procs->name = (void *)procs->vkGetDeviceProcAddr(device, #name "EXT"))) \
+     { \
+-        ERR("Could not get device proc addr for '" #name "'.\n"); \
+-        return E_FAIL; \
++        if (!strcmp(#name, "vkCmdBeginRendering") || !strcmp(#name, "vkCmdEndRendering") || \
++            !strcmp(#name, "vkGetDeviceBufferMemoryRequirements") || \
++            !strcmp(#name, "vkGetDeviceImageMemoryRequirements") || \
++            !strcmp(#name, "vkGetDeviceImageSparseMemoryRequirements")) \
++        { \
++            WARN("Vulkan 1.3 device proc '" #name "' unavailable; using Vulkan 1.2 fallback.\n"); \
++        } \
++        else \
++        { \
++            ERR("Could not get device proc addr for '" #name "'.\n"); \
++            return E_FAIL; \
++        } \
+     }
+ #define LOAD_DEVICE_OPTIONAL_PFN(name) \
+     procs->name = (void *)procs->vkGetDeviceProcAddr(device, #name);
+diff --git a/libs/vkd3d/vkd3d_private.h b/libs/vkd3d/vkd3d_private.h
+index 058cad17..5c518b91 100644
+--- a/libs/vkd3d/vkd3d_private.h
++++ b/libs/vkd3d/vkd3d_private.h
+@@ -127,6 +127,8 @@ struct vkd3d_vulkan_info
+ 
+     /* KHR device extensions */
+     bool KHR_push_descriptor;
++    bool KHR_synchronization2;
++    bool KHR_copy_commands2;
+     bool KHR_ray_tracing_pipeline;
+     bool KHR_acceleration_structure;
+     bool KHR_deferred_host_operations;
+@@ -173,6 +175,9 @@ struct vkd3d_vulkan_info
+     bool EXT_device_generated_commands;
+     bool EXT_image_view_min_lod;
+     bool EXT_robustness2;
++    bool EXT_extended_dynamic_state;
++    bool EXT_shader_demote_to_helper_invocation;
++    bool EXT_texel_buffer_alignment;
+     bool EXT_shader_stencil_export;
+     bool EXT_transform_feedback;
+     bool EXT_vertex_attribute_divisor;
+@@ -1390,6 +1395,7 @@ struct vkd3d_texture_view_desc
+     VkImageViewType view_type;
+     VkImageAspectFlags aspect_mask;
+     VkImageUsageFlags image_usage;
++    VkSampleCountFlagBits samples;
+     const struct vkd3d_format *format;
+     unsigned int miplevel_idx;
+     unsigned int miplevel_count;
+@@ -5398,7 +5404,11 @@ struct vkd3d_physical_device_info
+     VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT vertex_divisor_features;
+     VkPhysicalDeviceCustomBorderColorFeaturesEXT custom_border_color_features;
+     VkPhysicalDeviceRobustness2FeaturesEXT robustness2_features;
++    VkPhysicalDeviceSynchronization2FeaturesKHR synchronization2_features;
++    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT extended_dynamic_state_features;
+     VkPhysicalDeviceExtendedDynamicState2FeaturesEXT extended_dynamic_state2_features;
++    VkPhysicalDeviceShaderDemoteToHelperInvocationFeaturesEXT demote_to_helper_features;
++    VkPhysicalDeviceTexelBufferAlignmentPropertiesEXT texel_buffer_alignment_properties;
+     VkPhysicalDeviceExtendedDynamicState3FeaturesEXT extended_dynamic_state3_features;
+     VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT mutable_descriptor_features;
+     VkPhysicalDeviceRayTracingPipelineFeaturesKHR ray_tracing_pipeline_features;
+@@ -5923,6 +5933,7 @@ struct d3d12_device
+     struct vkd3d_memory_transfer_queue memory_transfers;
+     struct vkd3d_memory_allocator memory_allocator;
+     struct vkd3d_null_rtas_allocation null_rtas_allocation;
++    void *rp_compat_state;
+ 
+     struct vkd3d_queue *internal_sparse_queue;
+     VkSemaphore sparse_init_timeline;
+@@ -7295,4 +7306,13 @@ enum vkd3d_application_version_engine
+     VKD3D_APPLICATION_VERSION_ENGINE_RE_ENGINE = 100000004
+ };
+ 
++void vkd3d_rp_compat_init(struct d3d12_device *device);
++void vkd3d_rp_compat_cleanup(struct d3d12_device *device);
++void vkd3d_view_meta_register(struct d3d12_device *device,
++        VkImageView view, VkFormat format, VkSampleCountFlagBits samples);
++VkResult vkd3d_create_graphics_pipelines(struct d3d12_device *device, VkPipelineCache pipeline_cache,
++        uint32_t create_info_count, const VkGraphicsPipelineCreateInfo *create_infos, VkPipeline *pipelines);
++void vkd3d_cmd_begin_rendering(struct d3d12_device *device, VkCommandBuffer cmd_buffer, const VkRenderingInfo *rendering_info);
++void vkd3d_cmd_end_rendering(struct d3d12_device *device, VkCommandBuffer cmd_buffer);
++
+ #endif  /* __VKD3D_PRIVATE_H */
+diff --git a/libs/vkd3d/vulkan_procs.h b/libs/vkd3d/vulkan_procs.h
+index af2a8935..82150ef3 100644
+--- a/libs/vkd3d/vulkan_procs.h
++++ b/libs/vkd3d/vulkan_procs.h
+@@ -130,6 +130,10 @@ VK_DEVICE_PFN(vkCreateDescriptorSetLayout)
+ VK_DEVICE_PFN(vkCreateEvent)
+ VK_DEVICE_PFN(vkCreateFence)
+ VK_DEVICE_PFN(vkCreateFramebuffer)
++VK_DEVICE_PFN(vkCreateRenderPass)
++VK_DEVICE_PFN(vkDestroyRenderPass)
++VK_DEVICE_PFN(vkCmdBeginRenderPass)
++VK_DEVICE_PFN(vkCmdEndRenderPass)
+ VK_DEVICE_PFN(vkCreateGraphicsPipelines)
+ VK_DEVICE_PFN(vkCreateImage)
+ VK_DEVICE_PFN(vkCreateImageView)
+diff --git a/meson.build b/meson.build
+index 89c5d23d..7628f0d1 100644
+--- a/meson.build
++++ b/meson.build
+@@ -90,7 +90,7 @@ db_generator = generator(py3,
+   arguments : [ join_paths(meson.source_root(), 'programs/generate_app_db.py'), '--output', '@OUTPUT@', '@INPUT@' ])
+ 
+ glsl_compiler  = find_program('glslang', 'glslangValidator')
+-glsl_args = [ '-V', '--target-env', 'vulkan1.3', '--vn', '@BASENAME@', '@INPUT@', '-o', '@OUTPUT@', '--depfile', '@DEPFILE@', '--quiet' ]
++glsl_args = [ '-V', '--target-env', 'vulkan1.2', '--vn', '@BASENAME@', '@INPUT@', '-o', '@OUTPUT@', '--depfile', '@DEPFILE@', '--quiet' ]
+ glsl_generator = generator(glsl_compiler,
+   output    : [ '@BASENAME@.h' ],
+   depfile   : '@BASENAME@.h.d',
+diff --git a/subprojects/dxil-spirv b/subprojects/dxil-spirv
+--- a/subprojects/dxil-spirv
++++ b/subprojects/dxil-spirv
+@@ -1 +1 @@
+-Subproject commit 7ce4a2d2aae92fd4a078c10a59178bafa0668af0
++Subproject commit 7ce4a2d2aae92fd4a078c10a59178bafa0668af0-dirty
