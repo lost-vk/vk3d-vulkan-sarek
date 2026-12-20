@@ -1,6 +1,7 @@
 # vk3d-vulkan-sarek
 
-[![Preview Release](https://shields.io)](https://github.com)
+[![Preview Release](https://shields.io)](https://github.com/lost-vk/vk3d-vulkan-sarek/releases)
+
 
 **DirectX 12 (up to Feature Level 12_0) over Vulkan 1.2 — primary target: NVIDIA Kepler GPUs.**
 
