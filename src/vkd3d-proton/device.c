@@ -9488,6 +9488,13 @@ static void d3d12_device_caps_init_feature_options1(struct d3d12_device *device)
     options1->WaveOps = device->d3d12_caps.max_shader_model >= D3D_SHADER_MODEL_6_0;
     options1->WaveLaneCountMin = device->device_info.vulkan_1_3_properties.minSubgroupSize;
     options1->WaveLaneCountMax = device->device_info.vulkan_1_3_properties.maxSubgroupSize;
+    if (!options1->WaveLaneCountMin || !options1->WaveLaneCountMax)
+    {
+        options1->WaveLaneCountMin = device->device_info.vulkan_1_1_properties.subgroupSize;
+        options1->WaveLaneCountMax = device->device_info.vulkan_1_1_properties.subgroupSize;
+        INFO("Vulkan 1.1 subgroupSize fallback: Wave lane count min %u, max %u.\n",
+                options1->WaveLaneCountMin, options1->WaveLaneCountMax);
+    }
 
     if (VKD3D_CONFIG_FLAG_IS_SET(DEBUG_WAVE64_SIMULATION))
     {
