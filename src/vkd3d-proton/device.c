@@ -3436,6 +3436,8 @@ static HRESULT vkd3d_create_vk_device(struct d3d12_device *device,
 
     device->vk_device = vk_device;
 
+    INFO("vk3d-vulkan-sarek probe: api=%u.%u.%u, dyn_render=%d, sync2=%d, eds1=%d, eds2=%d, mut_desc=%d.\n", VK_VERSION_MAJOR(device->device_info.properties2.properties.apiVersion), VK_VERSION_MINOR(device->device_info.properties2.properties.apiVersion), VK_VERSION_PATCH(device->device_info.properties2.properties.apiVersion), !!device->vk_procs.vkCmdBeginRendering, !!device->vk_procs.vkCmdPipelineBarrier2, !!device->vk_procs.vkCmdSetViewportWithCount, !!device->vk_procs.vkCmdSetPatchControlPointsEXT, device->vk_info.EXT_mutable_descriptor_type);
+
     if (FAILED(hr = d3d12_device_create_vkd3d_queues(device, &device_queue_info)))
     {
         ERR("Failed to create queues, hr %#x.\n", (int)hr);

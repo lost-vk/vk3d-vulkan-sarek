@@ -209,7 +209,7 @@ index c97af6a0..15992029 100644
  
      if (!is_shared_ID3D12Fence(fence_iface))
 diff --git a/libs/vkd3d/device.c b/libs/vkd3d/device.c
-index c9d580b2..7461246d 100644
+index c9d580b2..20001b31 100644
 --- a/libs/vkd3d/device.c
 +++ b/libs/vkd3d/device.c
 @@ -67,6 +67,8 @@ static const struct vkd3d_optional_extension_info optional_device_extensions[] =
@@ -320,7 +320,16 @@ index c9d580b2..7461246d 100644
      }
  
      if (physical_device_info->cooperative_matrix_features.cooperativeMatrix)
-@@ -3390,6 +3446,7 @@ static HRESULT vkd3d_create_vk_device(struct d3d12_device *device,
+@@ -3380,6 +3436,8 @@ static HRESULT vkd3d_create_vk_device(struct d3d12_device *device,
+ 
+     device->vk_device = vk_device;
+ 
++    INFO("vk3d-vulkan-sarek probe: api=%u.%u.%u, dyn_render=%d, sync2=%d, eds1=%d, eds2=%d, mut_desc=%d.\n", VK_VERSION_MAJOR(device->device_info.properties2.properties.apiVersion), VK_VERSION_MINOR(device->device_info.properties2.properties.apiVersion), VK_VERSION_PATCH(device->device_info.properties2.properties.apiVersion), !!device->vk_procs.vkCmdBeginRendering, !!device->vk_procs.vkCmdPipelineBarrier2, !!device->vk_procs.vkCmdSetViewportWithCount, !!device->vk_procs.vkCmdSetPatchControlPointsEXT, device->vk_info.EXT_mutable_descriptor_type);
++
+     if (FAILED(hr = d3d12_device_create_vkd3d_queues(device, &device_queue_info)))
+     {
+         ERR("Failed to create queues, hr %#x.\n", (int)hr);
+@@ -3390,6 +3448,7 @@ static HRESULT vkd3d_create_vk_device(struct d3d12_device *device,
      device->vk_info.extension_count = device_info.enabledExtensionCount;
      device->vk_info.extension_names = extensions;
  
@@ -328,7 +337,7 @@ index c9d580b2..7461246d 100644
      d3d12_device_init_workarounds(device);
      d3d12_device_init_vendor_hacks(device);
  
-@@ -4049,6 +4106,7 @@ static void d3d12_device_destroy(struct d3d12_device *device)
+@@ -4049,6 +4108,7 @@ static void d3d12_device_destroy(struct d3d12_device *device)
      if (device->device_info.fault_features.deviceFaultReportMasked)
          d3d12_device_poll_device_faults(device, 0);
  
@@ -336,7 +345,7 @@ index c9d580b2..7461246d 100644
      vkd3d_free((void *)device->vk_info.extension_names);
      VK_CALL(vkDestroyDevice(device->vk_device, NULL));
      rwlock_destroy(&device->fragment_output_lock);
-@@ -9430,6 +9488,13 @@ static void d3d12_device_caps_init_feature_options1(struct d3d12_device *device)
+@@ -9430,6 +9490,13 @@ static void d3d12_device_caps_init_feature_options1(struct d3d12_device *device)
      options1->WaveOps = device->d3d12_caps.max_shader_model >= D3D_SHADER_MODEL_6_0;
      options1->WaveLaneCountMin = device->device_info.vulkan_1_3_properties.minSubgroupSize;
      options1->WaveLaneCountMax = device->device_info.vulkan_1_3_properties.maxSubgroupSize;
@@ -350,7 +359,7 @@ index c9d580b2..7461246d 100644
  
      if (VKD3D_CONFIG_FLAG_IS_SET(DEBUG_WAVE64_SIMULATION))
      {
-@@ -10198,10 +10263,16 @@ static void vkd3d_init_shader_extensions(struct d3d12_device *device)
+@@ -10198,10 +10265,16 @@ static void vkd3d_init_shader_extensions(struct d3d12_device *device)
      bool allow_denorm_control;
      device->vk_info.shader_extension_count = 0;
  

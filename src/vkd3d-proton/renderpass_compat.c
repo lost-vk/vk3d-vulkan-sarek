@@ -401,7 +401,9 @@ static VkFramebuffer vkd3d_fb_cache_lookup_or_create_locked(struct d3d12_device 
                 !memcmp(&state->fb_entries[i].key, key, sizeof(*key)))
         {
             state->fb_entries[i].last_used = state->fb_clock;
-            state->fb_hits++; if ((state->fb_hits & (state->fb_hits - 1)) == 0) INFO("FB cache: %zu active, hits=%" PRIu64 ", misses=%" PRIu64 ", evictions=%" PRIu64 ".\n", state->fb_count, state->fb_hits, state->fb_misses, state->fb_evictions); if ((state->fb_hits & (state->fb_hits - 1)) == 0) INFO("FB cache: %zu active, hits=%" PRIu64 ", misses=%" PRIu64 ", evictions=%" PRIu64 ".\n", state->fb_count, state->fb_hits, state->fb_misses, state->fb_evictions);
+            state->fb_hits++;
+            if (VKD3D_CONFIG_FLAG_IS_SET(LOG_MEMORY_BUDGET) && (state->fb_hits & (state->fb_hits - 1)) == 0)
+                INFO("FB cache: %zu active, hits=%" PRIu64 ", misses=%" PRIu64 ", evictions=%" PRIu64 ".\n", state->fb_count, state->fb_hits, state->fb_misses, state->fb_evictions);
             return state->fb_entries[i].framebuffer;
         }
         if (state->fb_entries[i].last_used < oldest_tick)
@@ -441,7 +443,7 @@ static VkFramebuffer vkd3d_fb_cache_lookup_or_create_locked(struct d3d12_device 
     }
 
     state->fb_misses++;
-    if ((state->fb_misses & (state->fb_misses - 1)) == 0)
+    if (VKD3D_CONFIG_FLAG_IS_SET(LOG_MEMORY_BUDGET) && (state->fb_misses & (state->fb_misses - 1)) == 0)
     {
         INFO("FB cache: %zu active, hits=%" PRIu64 ", misses=%" PRIu64 ", evictions=%" PRIu64 ".\n",
                 state->fb_count, state->fb_hits, state->fb_misses, state->fb_evictions);
