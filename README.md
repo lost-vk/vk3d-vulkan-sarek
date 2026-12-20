@@ -37,9 +37,12 @@ Hardware: **Intel Core i5-2400**, **NVIDIA GeForce GTX 660 (2 GB)**, **Driver 47
 2. Extract `vk3d-vulkan-sarek-v0.1.0-preview-win64.tar.gz` and run `./scripts/install-to-proton.sh ~/.steam/root/compatibilitytools.d/Your-Proton-Folder`.
 3. Select that runner in Steam (**Properties -> Compatibility**). See [`BUILDING.md`](BUILDING.md) to compile from source.
 
-## Optional Streamline Stub (`src/sl-stub/`)
+## Optional Streamline Stub (`optional-sl-stub/sl.interposer.dll`)
 
-`src/sl-stub/` provides a clean-room MIT-licensed `sl.interposer.dll` pass-through stub for offline UE5 games that fail when NVIDIA Streamline is absent. No proprietary NVIDIA binaries are included. Replacing game files can trigger anti-cheat or integrity checks — use strictly for offline play.
+A pre-compiled, clean-room MIT-licensed `sl.interposer.dll` pass-through stub is included in `optional-sl-stub/` inside the release archive (source in `src/sl-stub/`). Some UE5 games (such as *Palworld*) ship their own NVIDIA `sl.interposer.dll` in the game folder and fail to initialize on non-RTX GPUs.
+
+- **How to use:** Back up the game's original `sl.interposer.dll` (usually under `Game/Binaries/Win64/`) and replace it with `optional-sl-stub/sl.interposer.dll`.
+- **Offline use only:** No proprietary NVIDIA binaries are included, and replacing game files can trigger anti-cheat or file integrity checks—use strictly for offline play.
 
 ## Notes & Bug Reports
 
