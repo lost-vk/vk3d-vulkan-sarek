@@ -32,7 +32,7 @@ Hardware: **Intel Core i5-2400**, **NVIDIA GeForce GTX 660 (2 GB)**, **Driver 47
 | Title | Engine | Resolution & Settings | Result | Known Issues |
 | :--- | :--- | :--- | :--- | :--- |
 | **Palworld** | UE 5.1.1 (D3D12) | 1080p, Low + Medium Shadows | Playable 3D world, menus, PSO caching | Needs optional `sl.interposer.dll` stub (`src/sl-stub/`) to bypass Streamline init |
-| **Resident Evil Village** | RE Engine (D3D12) | 1080p, FSR 1 Performance, Low Textures | **30+ FPS** in village gameplay | Menu quit in exclusive fullscreen can hold X11 cursor grab (`Alt+F4` exits cleanly) |
+| **Resident Evil Village** | RE Engine (D3D12) | 1080p, FSR 1 Performance, Low Textures | **15–22 FPS** open village / **30+ FPS** indoors (Kepler 2 GB VRAM tiering + SM 3.0 quirks) | Menu quit in exclusive fullscreen can hold X11 cursor grab (`Alt+F4` exits cleanly) |
 | **`d3d12.exe` tests** | vkd3d conformance | Draw & SM6 subsets | 213/213 draw; 106/106 SM6 pass | Run with `VKD3D_FEATURE_LEVEL=12_0` |
 
 ## Install into a Proton Runner
