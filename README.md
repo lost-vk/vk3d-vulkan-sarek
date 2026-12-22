@@ -10,7 +10,7 @@ Upstream `vkd3d-proton` (v3.x) requires Vulkan 1.3 (`VK_KHR_dynamic_rendering`) 
 
 `vk3d-vulkan-sarek` backports modern `vkd3d-proton` onto Vulkan 1.2 and bridges it to `dxvk-sarek`'s `dxgi.dll`. At startup, it probes the GPU's exposed Vulkan extensions, keeping fast native paths where supported (such as `VK_KHR_synchronization2` and `VK_EXT_extended_dynamic_state` 1/2 on R470 Kepler) while falling back cleanly where Vulkan 1.3 features are absent.
 
-> **Status: Paused for now** — Active development is currently on hold.
+> **Maintenance Notice:** I will not be able to actively maintain or update this repository for some time. Both the generic Vulkan 1.2 build and the experimental Kepler `SM 3.0` build are preserved as-is.
 >
 > **Early Preview (`v0.1.1`)** — Tested only on an NVIDIA GeForce GTX 660 (Kepler, R470.256.02, Vulkan 1.2.175). Other Vulkan 1.2 GPUs are untested.
 
@@ -43,7 +43,7 @@ Hardware: **Intel Core i5-2400**, **NVIDIA GeForce GTX 660 (2 GB)**, **Driver 47
 ## Install into a Proton Runner
 
 1. Duplicate an existing Proton runner folder (e.g., `Proton-CachyOS` or `Proton Experimental`) inside `~/.steam/root/compatibilitytools.d/` and edit `compatibilitytool.vdf` so Steam lists it separately.
-2. Extract `vk3d-vulkan-sarek-v0.1.1-win64.tar.gz` and run `./scripts/install-to-proton.sh ~/.steam/root/compatibilitytools.d/Your-Proton-Folder`.
+2. Download either **`vk3d-vulkan-sarek-v0.1.1-generic-win64.tar.gz`** (`patches/0001` + `0002`, base Vulkan 1.2 + R470 compat) or **`vk3d-vulkan-sarek-v0.1.1-kepler-sm30-win64.tar.gz`** (adds `patches/0003-vkd3d-proton-kepler-sm30-opt.patch`), extract it, and run `./scripts/install-to-proton.sh ~/.steam/root/compatibilitytools.d/Your-Proton-Folder`.
 3. Select that runner in Steam (**Properties -> Compatibility**). See [`BUILDING.md`](BUILDING.md) to compile from source.
 
 ## Optional Streamline Stub (`optional-sl-stub/sl.interposer.dll`)
