@@ -1,6 +1,6 @@
 # vk3d-vulkan-sarek
 
-**Latest Release:** [`v0.1.1-preview`](https://github.com/lost-vk/vk3d-vulkan-sarek/releases)
+**Latest Release:** [`v0.1.1`](https://github.com/lost-vk/vk3d-vulkan-sarek/releases)
 
 
 
@@ -12,7 +12,7 @@ Upstream `vkd3d-proton` (v3.x) requires Vulkan 1.3 (`VK_KHR_dynamic_rendering`) 
 
 > **Status: Paused for now** — Active development is currently on hold.
 >
-> **Early Preview (`v0.1.1-preview`)** — Tested only on an NVIDIA GeForce GTX 660 (Kepler, R470.256.02, Vulkan 1.2.175). Other Vulkan 1.2 GPUs are untested.
+> **Early Preview (`v0.1.1`)** — Tested only on an NVIDIA GeForce GTX 660 (Kepler, R470.256.02, Vulkan 1.2.175). Other Vulkan 1.2 GPUs are untested.
 
 ## Primary Target & Hardware Scope
 
@@ -43,7 +43,7 @@ Hardware: **Intel Core i5-2400**, **NVIDIA GeForce GTX 660 (2 GB)**, **Driver 47
 ## Install into a Proton Runner
 
 1. Duplicate an existing Proton runner folder (e.g., `Proton-CachyOS` or `Proton Experimental`) inside `~/.steam/root/compatibilitytools.d/` and edit `compatibilitytool.vdf` so Steam lists it separately.
-2. Extract `vk3d-vulkan-sarek-v0.1.1-preview-win64.tar.gz` and run `./scripts/install-to-proton.sh ~/.steam/root/compatibilitytools.d/Your-Proton-Folder`.
+2. Extract `vk3d-vulkan-sarek-v0.1.1-win64.tar.gz` and run `./scripts/install-to-proton.sh ~/.steam/root/compatibilitytools.d/Your-Proton-Folder`.
 3. Select that runner in Steam (**Properties -> Compatibility**). See [`BUILDING.md`](BUILDING.md) to compile from source.
 
 ## Optional Streamline Stub (`optional-sl-stub/sl.interposer.dll`)
