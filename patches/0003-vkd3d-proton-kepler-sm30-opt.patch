@@ -1,0 +1,133 @@
+--- a/libs/vkd3d/device.c	2026-12-22 18:28:33.834809836 +0500
++++ b/libs/vkd3d/device.c	2026-12-22 18:13:10.688523974 +0500
+@@ -19,6 +19,8 @@
+ #define VKD3D_DBG_CHANNEL VKD3D_DBG_CHANNEL_API
+ 
+ #include "vkd3d_private.h"
++
++bool g_vkd3d_kepler_opt = false;
+ #include "vkd3d_sonames.h"
+ #include "vkd3d_descriptor_debug.h"
+ #include "vkd3d_timestamp_profiler.h"
+@@ -3029,6 +3031,7 @@
+         }
+ 
+         info->queue_count = queue_info->vk_queue_create_info[k++].queueCount;
++        if (device->device_info.properties2.properties.vendorID == 0x10de && ((device->device_info.properties2.properties.driverVersion >> 22) & 0x3ff) < 500) { g_vkd3d_kepler_opt = true; }
+ 
+         /* Unless the queue family only has a single queue to allocate, when NV_low_latency2
+          * is enabled one queue is reserved for out of band work */
+@@ -10498,6 +10501,18 @@
+     unsigned int i;
+     char env[64];
+     uint64_t key;
++    if (g_vkd3d_kepler_opt)
++    {
++        unsigned int dst = 0;
++        device->workarounds.quirks.global_quirks |=
++                VKD3D_SHADER_QUIRK_FORCE_MIN16_AS_32BIT |
++                VKD3D_SHADER_QUIRK_FORCE_LOOP |
++                VKD3D_SHADER_QUIRK_REWRITE_GRAD_TO_BIAS;
++        for (i = 0; i < device->vk_info.shader_extension_count; i++)
++            if (device->vk_info.shader_extensions[i] != VKD3D_SHADER_TARGET_EXTENSION_MIN_PRECISION_IS_RELAXED)
++                device->vk_info.shader_extensions[dst++] = device->vk_info.shader_extensions[i];
++        device->vk_info.shader_extension_count = dst;
++    }
+ 
+     key = hash_fnv1_init();
+ 
+--- a/libs/vkd3d/memory.c	2026-12-22 18:28:33.834992694 +0500
++++ b/libs/vkd3d/memory.c	2026-12-22 18:00:04.290310943 +0500
+@@ -897,6 +897,10 @@
+     }
+ }
+ 
++extern bool g_vkd3d_kepler_opt;
++extern bool vkd3d_kepler_is_hot_image(uint64_t h);
++static uint64_t g_kepler_vram_used = 0;
++static bool g_kepler_spill_logged = false;
+ void vkd3d_free_device_memory(struct d3d12_device *device, const struct vkd3d_device_memory_allocation *allocation)
+ {
+     const struct vkd3d_vk_device_procs *vk_procs = &device->vk_procs;
+@@ -910,6 +914,7 @@
+     }
+ 
+     VK_CALL(vkFreeMemory(device->vk_device, allocation->vk_memory, NULL));
++    if (device->memory_properties.memoryTypes[allocation->vk_memory_type].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) { uint64_t cur = __atomic_load_n(&g_kepler_vram_used, __ATOMIC_RELAXED); while (cur >= allocation->size && !__atomic_compare_exchange_n(&g_kepler_vram_used, &cur, cur - allocation->size, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {} }
+     rebar_budget = !!(device->memory_info.rebar_budget_mask & (1u << allocation->vk_memory_type));
+ 
+     {
+@@ -1181,8 +1186,17 @@
+     const VkMemoryPropertyFlags optional_flags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+     HRESULT hr;
+ 
++    if (g_vkd3d_kepler_opt && (type_flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) && !(type_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) {
++        bool hot = false; const VkBaseInStructure *pn = pNext;
++        while (pn) { if (pn->sType == VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO && vkd3d_kepler_is_hot_image((uint64_t)((const VkMemoryDedicatedAllocateInfo *)pn)->image)) hot = true; pn = pn->pNext; }
++        if (!hot && size >= (256ull << 10) && (__atomic_load_n(&g_kepler_vram_used, __ATOMIC_RELAXED) + size) > (1280ull << 20) && vkd3d_memory_info_type_mask_covers_multiple_memory_heaps(&device->memory_properties, type_mask)) {
++            if (!g_kepler_spill_logged) { g_kepler_spill_logged = true; INFO("Kepler 2GB VRAM tiering active: spilling >=256 KiB non-RT assets above 1280 MiB to host RAM.\n"); }
++            type_flags &= ~VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
++        }
++    }
+     hr = vkd3d_try_allocate_device_memory(device, size, type_flags,
+             type_mask, pNext, respect_budget, allocation);
++    if (SUCCEEDED(hr) && (device->memory_properties.memoryTypes[allocation->vk_memory_type].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) __atomic_add_fetch(&g_kepler_vram_used, size, __ATOMIC_RELAXED);
+ 
+     if (FAILED(hr) && (type_flags & optional_flags))
+     {
+--- a/libs/vkd3d/resource.c	2026-12-22 18:28:33.835097677 +0500
++++ b/libs/vkd3d/resource.c	2026-12-22 17:49:17.383117667 +0500
+@@ -23,6 +23,13 @@
+ #include <math.h>
+ 
+ #include "vkd3d_private.h"
++#include <stdbool.h>
++#include <stdint.h>
++extern bool g_vkd3d_kepler_opt;
++static uint64_t g_kepler_hot_imgs[1024];
++void vkd3d_kepler_mark_hot_image(uint64_t h) { if (h) __atomic_store_n(&g_kepler_hot_imgs[(h >> 4) & 1023u], h, __ATOMIC_RELAXED); }
++bool vkd3d_kepler_is_hot_image(uint64_t h) { return h && __atomic_load_n(&g_kepler_hot_imgs[(h >> 4) & 1023u], __ATOMIC_RELAXED) == h; }
++
+ #include "vkd3d_d3dkmt.h"
+ #include "vkd3d_rw_spinlock.h"
+ #include "vkd3d_descriptor_debug.h"
+@@ -1257,6 +1264,9 @@
+     vkd3d_address_binding_tracker_mark_user_thread();
+ 
+     if ((vr = VK_CALL(vkCreateImage(device->vk_device, &create_info.image_info, NULL, vk_image))) < 0)
++        ;
++    else if (create_info.image_info.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT))
++        vkd3d_kepler_mark_hot_image((uint64_t)*vk_image);
+         WARN("Failed to create Vulkan image, vr %d.\n", vr);
+ 
+     if (vkd3d_address_binding_tracker_active(&device->address_binding_tracker))
+@@ -8534,7 +8544,9 @@
+         sampler_desc->anisotropyEnable = VK_FALSE;
+ 
+     if (sampler_desc->anisotropyEnable)
+-        sampler_desc->maxAnisotropy = min(16.0f, sampler_desc->maxAnisotropy);
++        sampler_desc->maxAnisotropy = min(g_vkd3d_kepler_opt ? 4.0f : 16.0f, sampler_desc->maxAnisotropy);
++    if (g_vkd3d_kepler_opt && !sampler_desc->compareEnable && (sampler_desc->magFilter == VK_FILTER_LINEAR || sampler_desc->minFilter == VK_FILTER_LINEAR))
++        sampler_desc->mipLodBias = min(15.0f, sampler_desc->mipLodBias + 0.5f);
+ 
+     if (d3d12_sampler_needs_border_color(desc->AddressU, desc->AddressV, desc->AddressW))
+         sampler_desc->borderColor = vk_static_border_color_from_d3d12(desc->BorderColor);
+--- a/libs/vkd3d-shader/dxil.c	2026-12-22 18:28:33.520774450 +0500
++++ b/libs/vkd3d-shader/dxil.c	2026-12-22 15:54:43.827208591 +0500
+@@ -1152,6 +1152,8 @@
+             }
+             else if (compiler_args->target_extensions[i] == VKD3D_SHADER_TARGET_EXTENSION_MIN_PRECISION_IS_RELAXED)
+             {
++                if (!(quirks & VKD3D_SHADER_QUIRK_FORCE_MIN16_AS_32BIT))
++                {
+                 static const dxil_spv_option_arithmetic_relaxed_precision helper =
+                     { { DXIL_SPV_OPTION_ARITHMETIC_RELAXED_PRECISION }, DXIL_SPV_TRUE };
+ 
+@@ -1160,6 +1162,7 @@
+                     ERR("dxil-spirv does not support MIN_PRECISION_IS_RELAXED.\n");
+                     return VKD3D_ERROR_NOT_IMPLEMENTED;
+                 }
++                }
+             }
+             else if (compiler_args->target_extensions[i] == VKD3D_SHADER_TARGET_EXTENSION_SUPPORT_FP16_DENORM_PRESERVE)
+                 denorm_preserve.supports_float16_denorm_preserve = DXIL_SPV_TRUE;
