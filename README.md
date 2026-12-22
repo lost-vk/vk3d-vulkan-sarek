@@ -36,7 +36,7 @@ Hardware: **Intel Core i5-2400**, **NVIDIA GeForce GTX 660 (2 GB)**, **Driver 47
 
 | Title | Engine | Resolution & Settings | Result | Known Issues |
 | :--- | :--- | :--- | :--- | :--- |
-| **Palworld** | UE 5.1.1 (D3D12) | 1080p, Low + Medium Shadows | Playable 3D world, menus, PSO caching | Needs optional `sl.interposer.dll` stub (`src/sl-stub/`) to bypass Streamline init |
+| **Palworld** | UE 5.1.1 (D3D12) | 1080p, Low + Medium Shadows | Renders 3D world, menus, and PSO caching correctly | Needs optional `sl.interposer.dll` stub (`src/sl-stub/`) to bypass Streamline init |
 | **Resident Evil Village** | RE Engine (D3D12) | `1080p` / `540p`, `FSR 1 Performance` (`ImageQualityRate=1.0`), Low Textures | **15–20 FPS** (`1080p`) / **22 FPS** (`540p`, `GPU 100%`) open village; **30+ FPS** indoors (`0` VRAM spills with `0003` Kepler patch) | Hits `GK106` PolyMorph geometry limit in open village; menu quit holds X11 cursor grab (`Alt+F4` exits cleanly) |
 | **`d3d12.exe` tests** | vkd3d conformance | Draw & SM6 subsets | 213/213 draw; 106/106 SM6 pass | Run with `VKD3D_FEATURE_LEVEL=12_0` |
 
