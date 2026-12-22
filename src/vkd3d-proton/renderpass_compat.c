@@ -78,8 +78,9 @@ struct vkd3d_rp_compat_state
     uint64_t rp_misses;
     bool warned_rp_cap;
 
-    struct vkd3d_fb_entry fb_entries[VKD3D_FB_CACHE_MAX];
+    struct vkd3d_fb_entry *fb_entries;
     size_t fb_count;
+    size_t fb_cap;
     uint64_t fb_clock;
     uint64_t fb_hits;
     uint64_t fb_misses;
@@ -108,6 +109,8 @@ void vkd3d_rp_compat_init(struct d3d12_device *device)
     pthread_mutex_init(&state->lock, NULL);
     state->view_map_cap = 4096;
     state->view_map = vkd3d_calloc(state->view_map_cap, sizeof(*state->view_map));
+    state->fb_cap = 2048;
+    state->fb_entries = vkd3d_calloc(state->fb_cap, sizeof(*state->fb_entries));
     device->rp_compat_state = state;
 }
 
@@ -150,6 +153,7 @@ void vkd3d_rp_compat_cleanup(struct d3d12_device *device)
             VK_CALL(vkDestroyRenderPass(device->vk_device, state->rp_entries[i].render_pass, NULL));
     }
 
+    vkd3d_free(state->fb_entries);
     vkd3d_free(state->rp_entries);
     vkd3d_free(state->view_map);
     pthread_mutex_destroy(&state->lock);
@@ -428,19 +432,17 @@ static VkFramebuffer vkd3d_fb_cache_lookup_or_create_locked(struct d3d12_device 
         return VK_NULL_HANDLE;
     }
 
-    if (state->fb_count < VKD3D_FB_CACHE_MAX)
+    if (state->fb_count == state->fb_cap)
     {
-        evict_idx = state->fb_count++;
+        size_t nc = state->fb_cap * 2;
+        struct vkd3d_fb_entry *ne = vkd3d_calloc(nc, sizeof(*ne));
+        if (!ne) { VK_CALL(vkDestroyFramebuffer(device->vk_device, framebuffer, NULL)); return VK_NULL_HANDLE; }
+        memcpy(ne, state->fb_entries, state->fb_count * sizeof(*ne));
+        vkd3d_free(state->fb_entries);
+        state->fb_entries = ne;
+        state->fb_cap = nc;
     }
-    else if (state->fb_entries[evict_idx].framebuffer)
-    {
-        size_t slot = state->retired_fb_cursor % VKD3D_FB_RETIRE_RING;
-        if (state->retired_fbs[slot])
-            VK_CALL(vkDestroyFramebuffer(device->vk_device, state->retired_fbs[slot], NULL));
-        state->retired_fbs[slot] = state->fb_entries[evict_idx].framebuffer;
-        state->retired_fb_cursor++;
-        state->fb_evictions++;
-    }
+    evict_idx = state->fb_count++;
 
     state->fb_misses++;
     if (VKD3D_CONFIG_FLAG_IS_SET(LOG_MEMORY_BUDGET) && (state->fb_misses & (state->fb_misses - 1)) == 0)

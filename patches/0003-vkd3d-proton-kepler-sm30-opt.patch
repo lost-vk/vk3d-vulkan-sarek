@@ -1,4 +1,4 @@
---- a/libs/vkd3d/device.c	2026-12-22 18:28:33.834809836 +0500
+--- a/libs/vkd3d/device.c	2026-12-22 19:10:08.718347750 +0500
 +++ b/libs/vkd3d/device.c	2026-12-22 18:13:10.688523974 +0500
 @@ -19,6 +19,8 @@
  #define VKD3D_DBG_CHANNEL VKD3D_DBG_CHANNEL_API
@@ -36,7 +36,7 @@
  
      key = hash_fnv1_init();
  
---- a/libs/vkd3d/memory.c	2026-12-22 18:28:33.834992694 +0500
+--- a/libs/vkd3d/memory.c	2026-12-22 19:10:08.718532079 +0500
 +++ b/libs/vkd3d/memory.c	2026-12-22 18:00:04.290310943 +0500
 @@ -897,6 +897,10 @@
      }
@@ -75,9 +75,9 @@
  
      if (FAILED(hr) && (type_flags & optional_flags))
      {
---- a/libs/vkd3d/resource.c	2026-12-22 18:28:33.835097677 +0500
-+++ b/libs/vkd3d/resource.c	2026-12-22 17:49:17.383117667 +0500
-@@ -23,6 +23,13 @@
+--- a/libs/vkd3d/resource.c	2026-12-22 19:10:08.718641813 +0500
++++ b/libs/vkd3d/resource.c	2026-12-22 19:09:10.313447423 +0500
+@@ -23,6 +23,14 @@
  #include <math.h>
  
  #include "vkd3d_private.h"
@@ -86,12 +86,13 @@
 +extern bool g_vkd3d_kepler_opt;
 +static uint64_t g_kepler_hot_imgs[1024];
 +void vkd3d_kepler_mark_hot_image(uint64_t h) { if (h) __atomic_store_n(&g_kepler_hot_imgs[(h >> 4) & 1023u], h, __ATOMIC_RELAXED); }
++void vkd3d_kepler_unmark_hot_image(uint64_t h) { uint64_t exp = h; if (h) __atomic_compare_exchange_n(&g_kepler_hot_imgs[(h >> 4) & 1023u], &exp, 0, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED); }
 +bool vkd3d_kepler_is_hot_image(uint64_t h) { return h && __atomic_load_n(&g_kepler_hot_imgs[(h >> 4) & 1023u], __ATOMIC_RELAXED) == h; }
 +
  #include "vkd3d_d3dkmt.h"
  #include "vkd3d_rw_spinlock.h"
  #include "vkd3d_descriptor_debug.h"
-@@ -1257,6 +1264,9 @@
+@@ -1257,6 +1265,9 @@
      vkd3d_address_binding_tracker_mark_user_thread();
  
      if ((vr = VK_CALL(vkCreateImage(device->vk_device, &create_info.image_info, NULL, vk_image))) < 0)
@@ -101,7 +102,18 @@
          WARN("Failed to create Vulkan image, vr %d.\n", vr);
  
      if (vkd3d_address_binding_tracker_active(&device->address_binding_tracker))
-@@ -8534,7 +8544,9 @@
+@@ -4011,7 +4022,10 @@
+     }
+ 
+     if (d3d12_resource_is_texture(resource))
++        {
++        vkd3d_kepler_unmark_hot_image((uint64_t)resource->res.vk_image);
+         VK_CALL(vkDestroyImage(device->vk_device, resource->res.vk_image, NULL));
++    }
+     else if (resource->flags & VKD3D_RESOURCE_RESERVED)
+         VK_CALL(vkDestroyBuffer(device->vk_device, resource->res.vk_buffer, NULL));
+ 
+@@ -8534,7 +8548,9 @@
          sampler_desc->anisotropyEnable = VK_FALSE;
  
      if (sampler_desc->anisotropyEnable)
@@ -112,7 +124,7 @@
  
      if (d3d12_sampler_needs_border_color(desc->AddressU, desc->AddressV, desc->AddressW))
          sampler_desc->borderColor = vk_static_border_color_from_d3d12(desc->BorderColor);
---- a/libs/vkd3d-shader/dxil.c	2026-12-22 18:28:33.520774450 +0500
+--- a/libs/vkd3d-shader/dxil.c	2026-12-22 19:10:08.405280995 +0500
 +++ b/libs/vkd3d-shader/dxil.c	2026-12-22 15:54:43.827208591 +0500
 @@ -1152,6 +1152,8 @@
              }
